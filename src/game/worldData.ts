@@ -4613,9 +4613,11 @@ export function findNearestInteractable(
     }
 
     if (liveSkeletalNpcs && liveSkeletalNpcs.length > 0) {
+      let skeletalCutoff = best ? bestDist : 3.8;
       for (const sk of liveSkeletalNpcs) {
         const d = Math.hypot(x - sk.x, z - sk.z);
-        if (d < bestDist) {
+        if (d < skeletalCutoff) {
+          skeletalCutoff = d;
           bestDist = d;
           best = {
             type: 'talk_skeletal_mii',

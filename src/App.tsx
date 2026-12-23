@@ -1343,6 +1343,7 @@ function MahigoWorldApp() {
         shaderSettings={devModState.shaderSettings}
         customChassis={devModState.customChassis}
         customSkeletalMiis={devModState.customSkeletalMiis}
+        interactingSkeletalMiiId={activeSkeletalMiiId}
         miiFlyingEnabled={devModState.miiFlyingEnabled}
         onFlyingChange={setIsFlying}
         mobileInputRef={mobileInputRef}

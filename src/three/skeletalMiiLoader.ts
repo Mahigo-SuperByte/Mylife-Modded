@@ -274,6 +274,7 @@ export interface SkeletalMiiActorHandle {
       playSpeed?: number;
       animationMode?: SkeletalMiiAnimationMode;
       preferredClip?: string;
+      explicitPose?: boolean;
     },
   ) => void;
   dispose: () => void;
@@ -454,6 +455,7 @@ export function createSkeletalMiiActor(
   model.position.y = baseModelY;
   model.updateMatrixWorld(true);
 
+  const embeddedDebugLines: THREE.Object3D[] = [];
   model.traverse((obj) => {
     const m = obj as THREE.Mesh;
     if (m.isMesh) {
@@ -461,6 +463,14 @@ export function createSkeletalMiiActor(
       m.receiveShadow = true;
       // Prevent SkinnedMesh culling/freeze when limbs animate or move around plaza
       m.frustumCulled = false;
+    } else if (
+      (obj as THREE.Line).isLine ||
+      (obj as THREE.LineSegments).isLineSegments ||
+      (obj as THREE.Points).isPoints
+    ) {
+      // Some Blender/external GLB exports embed armature wireframe LineSegments; hide unless Bones is explicitly enabled
+      embeddedDebugLines.push(obj);
+      obj.visible = Boolean(options.showSkeletonHelper);
     }
   });
 
@@ -517,6 +527,9 @@ export function createSkeletalMiiActor(
 
   let skeletonHelper: THREE.SkeletonHelper | null = null;
   const syncSkeletonHelper = (visible: boolean) => {
+    for (const lineObj of embeddedDebugLines) {
+      lineObj.visible = visible;
+    }
     if (visible) {
       if (!skeletonHelper && parsed.hasSkeleton) {
         skeletonHelper = new THREE.SkeletonHelper(model);
@@ -824,11 +837,13 @@ export function createSkeletalMiiActor(
       rArmVec = [0.48 * rSide, 0.38, 0.62];
       rForeVec = hasRightFore ? [-0.55 * rSide, 0.46, 0.66] : rArmVec;
     } else if (activity === 'salute') {
-      // Upright hero salute: right arm angled outward, forearm crisp up toward brow
+      // Upright hero salute: right arm angled toward brow cleanly for both 9-bone & full rigs
       spineRx = -0.04;
       headRx = -0.05;
-      rArmVec = [0.82 * rSide, 0.46, 0.24];
-      rForeVec = hasRightFore ? [-0.24 * rSide, 0.88, 0.42] : [0.35 * rSide, 0.85, 0.38];
+      rArmVec = hasRightFore
+        ? [0.82 * rSide, 0.46, 0.24]
+        : [0.22 * rSide, 0.88, 0.42];
+      rForeVec = hasRightFore ? [-0.24 * rSide, 0.88, 0.42] : rArmVec;
       lArmVec = [0.16 * lSide, -0.98, 0.04];
       lForeVec = [0.14 * lSide, -0.98, 0.1];
     } else if (activity === 'point') {
@@ -843,9 +858,13 @@ export function createSkeletalMiiActor(
       // Pondering pose: head tilted, right hand near chin, left arm folded across waist
       headRz = 0.14 * rSide;
       headRx = 0.14;
-      rArmVec = [0.36 * rSide, -0.14, 0.82];
-      rForeVec = hasRightFore ? [-0.22 * rSide, 0.74, 0.62] : [0.1 * rSide, 0.55, 0.82];
-      lArmVec = [0.24 * lSide, -0.58, 0.54];
+      rArmVec = hasRightFore
+        ? [0.36 * rSide, -0.14, 0.82]
+        : [0.14 * rSide, 0.58, 0.8];
+      rForeVec = hasRightFore ? [-0.22 * rSide, 0.74, 0.62] : rArmVec;
+      lArmVec = hasLeftFore
+        ? [0.24 * lSide, -0.58, 0.54]
+        : [-0.26 * lSide, -0.44, 0.68];
       lForeVec = hasLeftFore ? [-0.62 * lSide, 0.14, 0.74] : lArmVec;
     } else if (activity === 'cheer') {
       // Both arms raised high & waving excitedly
@@ -978,13 +997,16 @@ export function createSkeletalMiiActor(
       const activity: SkeletalNpcActivity = opts?.activity ?? 'idle';
       const moveSpeed = opts?.speed ?? 0;
 
-      const selectedClip = resolveClipNameForSkeletalActivity(
-        parsed.animationNames,
-        activity,
-        moveSpeed,
-        preferredClip,
-        animMode,
-      );
+      const selectedClip =
+        opts?.explicitPose && animMode !== 'clip' && moveSpeed <= 0.18
+          ? null
+          : resolveClipNameForSkeletalActivity(
+              parsed.animationNames,
+              activity,
+              moveSpeed,
+              preferredClip,
+              animMode,
+            );
 
       // Use embedded clip ONLY if a matching clip exists AND bound at least 1 track cleanly!
       if (selectedClip && mixer && boundTrackCount > 0 && animMode !== 'procedural') {

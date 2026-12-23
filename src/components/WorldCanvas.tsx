@@ -120,6 +120,7 @@ interface WorldCanvasProps {
   shaderSettings?: ShaderSettings;
   customChassis?: ChassisSpec[];
   customSkeletalMiis?: CustomSkeletalMiiSpec[];
+  interactingSkeletalMiiId?: string | null;
   miiFlyingEnabled?: boolean;
   onFlyingChange?: (flying: boolean) => void;
   mobileInputRef: React.MutableRefObject<MobileInputState>;
@@ -1314,6 +1315,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = (props) => {
         x: sim.x,
         z: sim.z,
         inPlaza: zone === 'plaza' && screenState === 'playing',
+        interactingSkeletalMiiId: propsRef.current.interactingSkeletalMiiId ?? null,
       });
 
       for (const npc of world.npcs) {

@@ -8,13 +8,20 @@ import {
   EyeOff,
   Download,
   Play,
+  Archive,
+  FolderUp,
 } from 'lucide-react';
 import {
   MAX_GLB_BYTES,
+  MAX_SKELETAL_ZIP_BYTES,
   SKELETAL_MII_POSES,
   deleteGlbBlob,
   formatBytesCompact,
+  loadGlbBlob,
+  mergeSkeletalMiiLists,
+  packSkeletalMiisZip,
   saveGlbBlob,
+  unpackSkeletalMiisZip,
   validateGlbHeader,
   type CustomSkeletalMiiSpec,
   type SkeletalMiiAnimationMode,
@@ -40,6 +47,7 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
   onNotify,
 }) => {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const zipFileRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [spawnName, setSpawnName] = useState('Rigged Mii');
@@ -168,6 +176,99 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
     onNotify(`Removed GLB Mii "${spec.name}"`);
   };
 
+  const handleSaveAllAsZip = async () => {
+    if (devState.customSkeletalMiis.length === 0) {
+      setErrorMsg('Add or import at least one Rigged GLB NPC before saving a .zip bundle.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const { zipBytes, packedCount, skippedNames } = await packSkeletalMiisZip(
+        devState.customSkeletalMiis,
+      );
+      const copy = new Uint8Array(zipBytes.byteLength);
+      copy.set(zipBytes);
+      const blob = new Blob([copy], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mahigo-rigged-npcs-${packedCount}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      switchAudio.playPurchaseFanfare();
+      const skipNote =
+        skippedNames.length > 0 ? ` (${skippedNames.length} missing blob skipped)` : '';
+      onNotify(`Saved ${packedCount} Rigged NPC(s) as .zip!${skipNote}`);
+    } catch (err) {
+      switchAudio.playUiBack();
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save Rigged NPCs as .zip.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleImportZipFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setErrorMsg('Please choose a valid .zip bundle created by Save All as .zip (or containing .glb rigs).');
+      return;
+    }
+    if (file.size > MAX_SKELETAL_ZIP_BYTES) {
+      setErrorMsg('Selected .zip bundle exceeds 64 MB limit.');
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const { specs, skippedNames } = await unpackSkeletalMiisZip(new Uint8Array(buf));
+      const enrichedSpecs: CustomSkeletalMiiSpec[] = [];
+      for (const s of specs) {
+        if (s.boneCount === 0) {
+          const rawBuf = await loadGlbBlob(s.id);
+          if (rawBuf) {
+            try {
+              const parsed = await parseSkeletalMiiGlb(rawBuf);
+              enrichedSpecs.push({
+                ...s,
+                role: parsed.hasSkeleton
+                  ? `Rigged Mii (${parsed.boneCount} bones)`
+                  : 'Full-Body GLB Mii',
+                hasSkeleton: parsed.hasSkeleton,
+                boneCount: parsed.boneCount,
+                boneNames: parsed.boneNames,
+                mappedRoles: parsed.mappedRoles,
+                animationNames: parsed.animationNames,
+                animationName: parsed.animationNames[0] ?? '',
+                meshCount: parsed.meshCount,
+              });
+              continue;
+            } catch {
+              // Keep base spec if scene metadata parse is skipped
+            }
+          }
+        }
+        enrichedSpecs.push(s);
+      }
+      const merged = mergeSkeletalMiiLists(devState.customSkeletalMiis, enrichedSpecs);
+      onChangeDevState({
+        ...devState,
+        customSkeletalMiis: merged,
+      });
+      switchAudio.playPurchaseFanfare();
+      const skipNote = skippedNames.length > 0 ? ` (${skippedNames.length} skipped)` : '';
+      onNotify(`Imported ${specs.length} Rigged NPC(s) from ${file.name}!${skipNote}`);
+    } catch (err) {
+      switchAudio.playUiBack();
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to import Rigged NPCs .zip.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -284,6 +385,41 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download Sample .glb</span>
+          </button>
+
+          <input
+            ref={zipFileRef}
+            type="file"
+            accept=".zip,application/zip"
+            data-testid="import-skeletal-zip-input"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              void handleImportZipFile(f);
+            }}
+          />
+
+          <button
+            type="button"
+            disabled={busy || devState.customSkeletalMiis.length === 0}
+            data-testid="export-skeletal-zip-btn"
+            onClick={() => void handleSaveAllAsZip()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-45 text-white text-xs font-bold"
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>Save All as .zip ({devState.customSkeletalMiis.length})</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            data-testid="import-skeletal-zip-btn"
+            onClick={() => zipFileRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold"
+          >
+            <FolderUp className="w-3.5 h-3.5" />
+            <span>Import .zip</span>
           </button>
         </div>
 
@@ -403,7 +539,12 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
                     onChange={(e) => {
                       const nextPose = e.target.value as SkeletalMiiPoseId;
                       switchAudio.playUiClick();
-                      updateMii(m.id, { pose: nextPose });
+                      updateMii(m.id, {
+                        pose: nextPose,
+                        ...(nextPose !== 'auto' && m.animationMode === 'clip'
+                          ? { animationMode: 'auto' as const }
+                          : {}),
+                      });
                     }}
                     className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white"
                   >

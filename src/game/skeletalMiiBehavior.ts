@@ -31,21 +31,26 @@ export interface PlazaDestination {
 }
 
 export const SKELETAL_PLAZA_DESTINATIONS: readonly PlazaDestination[] = [
-  { label: 'Central Fountain', x: 5.8, z: 4.5, quip: 'Watching the Mahigo Fountain!' },
-  { label: 'Central Fountain West', x: -5.8, z: -2.5, quip: 'Cool fountain breeze!' },
-  { label: 'Flight Terminal Entrance', x: 0, z: -5.8, quip: 'Checking international flights!' },
-  { label: 'Mahigo Home Doorway', x: -24.5, z: -22.2, quip: 'Checking out Mahigo Home!' },
-  { label: 'KFC Entrance', x: 14.5, z: -17.2, quip: 'Heading toward the KFC door!' },
-  { label: 'Café Amazon Entrance', x: -13.5, z: -15.2, quip: 'Love this iced matcha vibe!' },
-  { label: 'Kids Playground', x: -24.5, z: 22.5, quip: 'Heading to the Playground!' },
-  { label: 'Star Cineplex Entrance', x: 25.5, z: 18.5, quip: 'Seeing what movie is playing!' },
-  { label: 'Melody Music Café', x: 20.5, z: -21.5, quip: 'Listening to plaza jazz!' },
-  { label: 'Mahigo Academy Door', x: -19.5, z: 11.5, quip: 'Visiting Mahigo Academy!' },
-  { label: 'Bangabazar Market', x: 11.5, z: 23.5, quip: 'Browsing Bangabazar stalls!' },
-  { label: 'Shwapno Mart Entrance', x: -10.5, z: 24.5, quip: 'Checking snack deals!' },
-  { label: 'Capsule Hotel Entrance', x: 26.5, z: -9.5, quip: 'Passing NPC Apartments!' },
-  { label: 'Promenade South', x: 0, z: 24.0, quip: 'Strolling down the avenue!' },
+  { label: 'Central Fountain', x: 5.5, z: 4.5, quip: 'Watching the Mahigo Fountain!' },
+  { label: 'Central Fountain West', x: -5.5, z: -2.5, quip: 'Cool fountain breeze!' },
+  { label: 'Flight Terminal Entrance', x: 0, z: -6.2, quip: 'Checking international flights!' },
+  { label: 'Mahigo Home Doorway', x: -18, z: -9.8, quip: 'Heading to Mahigo Home!' },
+  { label: 'Tilottoma Entrance', x: 0, z: -21.8, quip: 'Visiting Tilottoma Plaza!' },
+  { label: 'Capsule Hotel Entrance', x: 18, z: -11.2, quip: 'Passing NPC Apartments!' },
+  { label: 'Shwapno Mart Entrance', x: -14.2, z: 10, quip: 'Checking snack deals!' },
+  { label: 'Artisan Shop Entrance', x: 14.2, z: 10, quip: 'Checking out new outfits!' },
+  { label: 'KFC Entrance', x: -14, z: 17.5, quip: 'Heading toward the KFC door!' },
+  { label: 'Café Amazon Entrance', x: 0, z: 22.0, quip: 'Love this iced matcha vibe!' },
+  { label: 'Muji Entrance', x: 14, z: 17.5, quip: 'Checking out Muji notebooks!' },
+  { label: 'Star Cineplex Entrance', x: 29, z: 32.5, quip: 'Seeing what movie is playing!' },
+  { label: 'Bangabazar Market', x: -36, z: 47.0, quip: 'Browsing Bangabazar stalls!' },
+  { label: 'Promenade South', x: 0, z: 14.0, quip: 'Strolling down the avenue!' },
 ];
+
+export interface Waypoint2D {
+  x: number;
+  z: number;
+}
 
 export interface SkeletalMiiAgentState {
   id: string;
@@ -66,6 +71,9 @@ export interface SkeletalMiiAgentState {
   stepCount: number;
   detourSide: 1 | -1;
   detourTimer: number;
+  waypoints?: Waypoint2D[];
+  waypointTargetKey?: string;
+  replanCooldown?: number;
 }
 
 export interface SkeletalPeerInfo {
@@ -81,6 +89,7 @@ export interface StepSkeletalAgentContext {
   playerX: number;
   playerZ: number;
   playerInPlaza: boolean;
+  isInteractingWithPlayer?: boolean;
   isNight: boolean;
   peers?: SkeletalPeerInfo[];
   followIndex?: number;
@@ -131,6 +140,9 @@ export function createSkeletalMiiAgentState(
     stepCount: 0,
     detourSide: 1,
     detourTimer: 0,
+    waypoints: [],
+    waypointTargetKey: '',
+    replanCooldown: 0,
   };
 }
 
@@ -255,6 +267,200 @@ const DETOUR_ANGLES_RAD = [
 ];
 
 /**
+ * Plans a bounded 2D grid A* detour around wide buildings, fountains, walls, and benches
+ * using `resolveMove` collision checks so Rigged NPCs cleanly find open routes into
+ * building doorways or around obstacles.
+ */
+export function planObstacleDetourPath(
+  startX: number,
+  startZ: number,
+  goalX: number,
+  goalZ: number,
+  radius: number,
+  resolveMove: StepSkeletalAgentContext['resolveMove'],
+  gridStep = 1.4,
+): Waypoint2D[] {
+  const distToGoal = Math.hypot(goalX - startX, goalZ - startZ);
+  if (distToGoal < 1.2) return [{ x: goalX, z: goalZ }];
+
+  const minX = Math.max(-74, Math.min(startX, goalX) - 16);
+  const maxX = Math.min(74, Math.max(startX, goalX) + 16);
+  const minZ = Math.max(-74, Math.min(startZ, goalZ) - 16);
+  const maxZ = Math.min(74, Math.max(startZ, goalZ) + 16);
+
+  const cols = Math.max(3, Math.floor((maxX - minX) / gridStep) + 1);
+  const rows = Math.max(3, Math.floor((maxZ - minZ) / gridStep) + 1);
+  if (cols * rows > 4000) return [];
+
+  const toCol = (wx: number) => Math.max(0, Math.min(cols - 1, Math.round((wx - minX) / gridStep)));
+  const toRow = (wz: number) => Math.max(0, Math.min(rows - 1, Math.round((wz - minZ) / gridStep)));
+  const toWorldX = (c: number) => minX + c * gridStep;
+  const toWorldZ = (r: number) => minZ + r * gridStep;
+
+  const isCellFree = (wx: number, wz: number) => {
+    const res = resolveMove(wx, wz, 0, 0, radius * 0.92);
+    return Math.hypot(res.x - wx, res.z - wz) < 0.12 && !res.collided;
+  };
+
+  const canStep = (ax: number, az: number, bx: number, bz: number) => {
+    const res = resolveMove(ax, az, bx - ax, bz - az, radius * 0.9);
+    return !res.collided && Math.hypot(res.x - bx, res.z - bz) < 0.32;
+  };
+
+  let sc = toCol(startX);
+  let sr = toRow(startZ);
+  let gc = toCol(goalX);
+  let gr = toRow(goalZ);
+
+  // Snap goal to nearest free cell if doorway sits very close to collider threshold
+  if (!isCellFree(toWorldX(gc), toWorldZ(gr))) {
+    let snapped = false;
+    for (let rad = 1; rad <= 2 && !snapped; rad++) {
+      for (let dc = -rad; dc <= rad && !snapped; dc++) {
+        for (let dr = -rad; dr <= rad && !snapped; dr++) {
+          const nc = gc + dc;
+          const nr = gr + dr;
+          if (nc >= 0 && nc < cols && nr >= 0 && nr < rows && isCellFree(toWorldX(nc), toWorldZ(nr))) {
+            gc = nc;
+            gr = nr;
+            snapped = true;
+          }
+        }
+      }
+    }
+  }
+
+  const keyOf = (c: number, r: number) => r * cols + c;
+  const startKey = keyOf(sc, sr);
+  const goalKey = keyOf(gc, gr);
+
+  const gScore = new Map<number, number>([[startKey, 0]]);
+  const parent = new Map<number, number>();
+  const closed = new Set<number>();
+  const freeCache = new Map<number, boolean>();
+  const checkFree = (c: number, r: number) => {
+    const k = keyOf(c, r);
+    if (k === startKey) return true;
+    let ok = freeCache.get(k);
+    if (ok === undefined) {
+      ok = isCellFree(toWorldX(c), toWorldZ(r));
+      freeCache.set(k, ok);
+    }
+    return ok;
+  };
+
+  const open: Array<{ key: number; c: number; r: number; f: number }> = [
+    { key: startKey, c: sc, r: sr, f: Math.hypot(gc - sc, gr - sr) },
+  ];
+
+  const DIRS: ReadonlyArray<[number, number, number]> = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, 1.414],
+    [1, -1, 1.414],
+    [-1, 1, 1.414],
+    [-1, -1, 1.414],
+  ];
+
+  let expansions = 0;
+  let reachedGoalKey = -1;
+  let closestKey = startKey;
+  let closestDist = Math.hypot(gc - sc, gr - sr);
+
+  while (open.length > 0 && expansions < 650) {
+    let bestIdx = 0;
+    for (let i = 1; i < open.length; i++) {
+      if (open[i].f < open[bestIdx].f) bestIdx = i;
+    }
+    const cur = open[bestIdx];
+    open.splice(bestIdx, 1);
+
+    if (closed.has(cur.key)) continue;
+    closed.add(cur.key);
+    expansions++;
+
+    const hCur = Math.hypot(gc - cur.c, gr - cur.r);
+    if (hCur < closestDist) {
+      closestDist = hCur;
+      closestKey = cur.key;
+    }
+
+    if (cur.key === goalKey || hCur <= 1.1) {
+      reachedGoalKey = cur.key;
+      break;
+    }
+
+    const curG = gScore.get(cur.key) ?? 0;
+    const wx = toWorldX(cur.c);
+    const wz = toWorldZ(cur.r);
+
+    for (const [dc, dr, cost] of DIRS) {
+      const nc = cur.c + dc;
+      const nr = cur.r + dr;
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+      const nk = keyOf(nc, nr);
+      if (closed.has(nk)) continue;
+      if (!checkFree(nc, nr)) continue;
+      if (dc !== 0 && dr !== 0) {
+        // Prevent corner clipping through walls on diagonal moves
+        if (!checkFree(cur.c + dc, cur.r) || !checkFree(cur.c, cur.r + dr)) continue;
+      }
+      const nwx = toWorldX(nc);
+      const nwz = toWorldZ(nr);
+      if (!canStep(wx, wz, nwx, nwz)) continue;
+
+      const tentG = curG + cost;
+      if (tentG < (gScore.get(nk) ?? Infinity)) {
+        gScore.set(nk, tentG);
+        parent.set(nk, cur.key);
+        const h = Math.hypot(gc - nc, gr - nr) * 1.15;
+        open.push({ key: nk, c: nc, r: nr, f: tentG + h });
+      }
+    }
+  }
+
+  const endKey = reachedGoalKey >= 0 ? reachedGoalKey : closestKey !== startKey ? closestKey : -1;
+  if (endKey < 0) return [];
+
+  const rawPts: Waypoint2D[] = [];
+  let trace: number | undefined = endKey;
+  while (trace !== undefined && trace !== startKey) {
+    const c = trace % cols;
+    const r = Math.floor(trace / cols);
+    rawPts.push({ x: toWorldX(c), z: toWorldZ(r) });
+    trace = parent.get(trace);
+  }
+  rawPts.reverse();
+  if (reachedGoalKey >= 0) {
+    rawPts.push({ x: goalX, z: goalZ });
+  }
+
+  // Keep only turn corners + final goal so motion stays natural & smooth
+  if (rawPts.length <= 2) return rawPts;
+  const simplified: Waypoint2D[] = [];
+  for (let i = 0; i < rawPts.length; i++) {
+    if (i === 0 || i === rawPts.length - 1) {
+      simplified.push(rawPts[i]);
+      continue;
+    }
+    const prev = simplified[simplified.length - 1];
+    const curr = rawPts[i];
+    const next = rawPts[i + 1];
+    const dx1 = curr.x - prev.x;
+    const dz1 = curr.z - prev.z;
+    const dx2 = next.x - curr.x;
+    const dz2 = next.z - curr.z;
+    const cross = Math.abs(dx1 * dz2 - dz1 * dx2);
+    if (cross > 0.05 || Math.hypot(curr.x - prev.x, curr.z - prev.z) >= 4.2) {
+      simplified.push(curr);
+    }
+  }
+  return simplified;
+}
+
+/**
  * Resolves movement along `(dirX, dirZ)` using Tangent-Bug boundary following:
  * probes a forward corridor first and, when blocked, wraps cleanly around the
  * obstacle on a committed side until the path to the goal opens up.
@@ -273,13 +479,13 @@ function moveWithObstaclePathfinding(
   moveDirX: number;
   moveDirZ: number;
   blockedAll: boolean;
+  hitObstacle: boolean;
 } {
   const directMag = Math.hypot(dirX, dirZ) || 1;
   const ndx = dirX / directMag;
   const ndz = dirZ / directMag;
-  const probeLookahead = Math.max(step * 2.6, 0.8);
+  const probeLookahead = Math.max(step * 2.6, 0.95);
 
-  // Check both immediate step and forward corridor so we don't oscillate in/out of walls
   const directRes = resolveMove(agent.x, agent.z, ndx * step, ndz * step, radius);
   const directMoved = Math.hypot(directRes.x - agent.x, directRes.z - agent.z);
   const forwardProbe = resolveMove(
@@ -298,6 +504,7 @@ function moveWithObstaclePathfinding(
       moveDirX: directRes.x - agent.x,
       moveDirZ: directRes.z - agent.z,
       blockedAll: false,
+      hitObstacle: false,
     };
   }
 
@@ -346,7 +553,6 @@ function moveWithObstaclePathfinding(
         ang,
       };
 
-      // Smallest angle that yields an unobstructed corridor wins immediately!
       if (!probeRes.collided && !stepRes.collided) {
         bestClear = candidate;
         break;
@@ -361,7 +567,6 @@ function moveWithObstaclePathfinding(
     return { bestClear, bestFallback };
   };
 
-  // Keep committed side while wrapping an obstacle; only test opposite side if no active detour or dead-end
   const currentSide = agent.detourSide;
   const oppSide = (currentSide * -1) as 1 | -1;
   const primary = probeSideCorridor(currentSide);
@@ -392,6 +597,7 @@ function moveWithObstaclePathfinding(
       moveDirX: chosen.moveDirX,
       moveDirZ: chosen.moveDirZ,
       blockedAll: false,
+      hitObstacle: true,
     };
   }
 
@@ -403,6 +609,7 @@ function moveWithObstaclePathfinding(
       moveDirX: directRes.x - agent.x,
       moveDirZ: directRes.z - agent.z,
       blockedAll: false,
+      hitObstacle: true,
     };
   }
 
@@ -413,6 +620,7 @@ function moveWithObstaclePathfinding(
     moveDirX: directRes.x - agent.x,
     moveDirZ: directRes.z - agent.z,
     blockedAll: true,
+    hitObstacle: true,
   };
 }
 
@@ -446,6 +654,9 @@ export function stepSkeletalMiiAgent(
   if (agent.detourTimer > 0) {
     agent.detourTimer = Math.max(0, agent.detourTimer - dt);
   }
+  if ((agent.replanCooldown ?? 0) > 0) {
+    agent.replanCooldown = Math.max(0, (agent.replanCooldown ?? 0) - dt);
+  }
 
   const mode: SkeletalMiiBehaviorMode = spec.behaviorMode;
   const explicitPose: SkeletalMiiPoseId = spec.pose && spec.pose !== 'auto' ? spec.pose : 'auto';
@@ -465,12 +676,99 @@ export function stepSkeletalMiiAgent(
       agent.x = res.x;
       agent.z = res.z;
     } else {
-      // Even without steering, let resolveMove enforce circle colliders if overlapped
       const res = ctx.resolveMove(agent.x, agent.z, 0, 0, radius);
       agent.x = res.x;
       agent.z = res.z;
     }
   };
+
+  // Helper: advance along active waypoint queue or straight goal with A* detour replanning
+  const stepTowardWithPathfinding = (
+    goalX: number,
+    goalZ: number,
+    walkSpeed: number,
+    extraSteerX: number,
+    extraSteerZ: number,
+  ) => {
+    const tKey = `${goalX.toFixed(1)},${goalZ.toFixed(1)}`;
+    if (agent.waypointTargetKey !== tKey) {
+      agent.waypoints = [];
+      agent.waypointTargetKey = tKey;
+    }
+
+    // Pop reached intermediate waypoints
+    while (agent.waypoints && agent.waypoints.length > 0) {
+      const wp = agent.waypoints[0];
+      if (Math.hypot(wp.x - agent.x, wp.z - agent.z) < 1.1) {
+        agent.waypoints.shift();
+      } else {
+        break;
+      }
+    }
+
+    const activeTarget =
+      agent.waypoints && agent.waypoints.length > 0
+        ? agent.waypoints[0]
+        : { x: goalX, z: goalZ };
+
+    const toWpX = activeTarget.x - agent.x;
+    const toWpZ = activeTarget.z - agent.z;
+    const wpDist = Math.hypot(toWpX, toWpZ) || 0.001;
+    const step = Math.min(wpDist, walkSpeed * dt);
+    const steerX = toWpX / wpDist + extraSteerX;
+    const steerZ = toWpZ / wpDist + extraSteerZ;
+
+    const res = moveWithObstaclePathfinding(
+      agent,
+      steerX,
+      steerZ,
+      step,
+      radius,
+      ctx.resolveMove,
+    );
+
+    if (
+      (res.hitObstacle || res.blockedAll) &&
+      (!agent.waypoints || agent.waypoints.length === 0) &&
+      (agent.replanCooldown ?? 0) <= 0
+    ) {
+      const planned = planObstacleDetourPath(
+        agent.x,
+        agent.z,
+        goalX,
+        goalZ,
+        radius,
+        ctx.resolveMove,
+      );
+      if (planned.length > 0) {
+        agent.waypoints = planned;
+      }
+      agent.replanCooldown = 0.7;
+    }
+    return { res, step };
+  };
+
+  // Player currently has the [E] command/pose modal open on this Mii: stand still & face player!
+  if (ctx.isInteractingWithPlayer) {
+    agent.speed = 0;
+    nudgeApartIfCrowded();
+    if (explicitPose !== 'auto') {
+      agent.activity = explicitPose;
+    } else if (mode === 'dance' || mode === 'wave' || mode === 'jump' || mode === 'sit') {
+      agent.activity = mode;
+    } else if (
+      agent.activity === 'walk' ||
+      agent.activity === 'visit_landmark' ||
+      agent.activity === 'follow_player'
+    ) {
+      agent.activity = 'wave';
+    }
+    if (ctx.playerInPlaza && explicitPose !== 'tpose') {
+      const lookYaw = Math.atan2(ctx.playerX - agent.x, ctx.playerZ - agent.z);
+      agent.yaw = turnToward(agent.yaw, lookYaw, dt, 7.5);
+    }
+    return;
+  }
 
   // Explicit custom pose override (except while walking toward player in follow mode)
   if (explicitPose !== 'auto' && mode !== 'follow') {
@@ -502,7 +800,7 @@ export function stepSkeletalMiiAgent(
     return;
   }
 
-  // Follow Player mode with multi-NPC formation spacing & obstacle-detour pathfinding
+  // Follow Player mode with multi-NPC formation spacing & A* obstacle-detour pathfinding
   if (mode === 'follow') {
     agent.activity = explicitPose !== 'auto' ? explicitPose : 'follow_player';
     if (!ctx.playerInPlaza) {
@@ -522,7 +820,6 @@ export function stepSkeletalMiiAgent(
       targetX = ctx.playerX + Math.cos(slotAngle) * ringRadius;
       targetZ = ctx.playerZ + Math.sin(slotAngle) * ringRadius;
     } else {
-      // Single follower keeps ~2.35m from player along current approach vector
       const pdx = agent.x - ctx.playerX;
       const pdz = agent.z - ctx.playerZ;
       const pDist = Math.hypot(pdx, pdz);
@@ -541,16 +838,12 @@ export function stepSkeletalMiiAgent(
 
     if (distToSlot > 0.45 && (followCount > 1 || distToPlayer > 2.4)) {
       const followSpeed = (distToPlayer > 7.5 ? 4.4 : 3.05) * speedScale;
-      const maxStep = Math.min(distToSlot, followSpeed * dt);
-      const dirX = toSlotX / distToSlot + repulsion.rx * 1.35;
-      const dirZ = toSlotZ / distToSlot + repulsion.rz * 1.35;
-      const pathRes = moveWithObstaclePathfinding(
-        agent,
-        dirX,
-        dirZ,
-        maxStep,
-        radius,
-        ctx.resolveMove,
+      const { res: pathRes } = stepTowardWithPathfinding(
+        targetX,
+        targetZ,
+        followSpeed,
+        repulsion.rx * 1.35,
+        repulsion.rz * 1.35,
       );
       agent.x = pathRes.x;
       agent.z = pathRes.z;
@@ -611,23 +904,29 @@ export function stepSkeletalMiiAgent(
     return;
   }
 
-  // Auto / Wander mode: walk across Mahigo Plaza, visit landmarks, pause to dance/wave/jump/sit, greet player!
+  // Auto / Wander mode: pause attentively whenever player comes up close so player can press [E]
+  // to change pose / dance without the Mii walking away!
   const isWalkingState = agent.activity === 'walk' || agent.activity === 'visit_landmark';
-
-  // Greet player when passing closely during pauses or walks
-  if (ctx.playerInPlaza && agent.greetCooldown <= 0) {
+  if (ctx.playerInPlaza) {
     const pdx = ctx.playerX - agent.x;
     const pdz = ctx.playerZ - agent.z;
     const pDist = Math.hypot(pdx, pdz);
-    if (pDist < 3.4) {
-      agent.activity = 'wave';
-      agent.activityTimer = 2.6;
+    if (pDist < 3.5) {
       agent.speed = 0;
       nudgeApartIfCrowded();
-      agent.yaw = turnToward(agent.yaw, Math.atan2(pdx, pdz), dt, 10);
-      agent.bubbleText = 'Hi there! Press [E] to command me! 👋';
-      agent.bubbleTimer = 3.2;
-      agent.greetCooldown = 14;
+      agent.yaw = turnToward(agent.yaw, Math.atan2(pdx, pdz), dt, 9.5);
+      if (isWalkingState || agent.greetCooldown <= 0) {
+        if (isWalkingState || agent.activity === 'idle') {
+          agent.activity = 'wave';
+        }
+        if (agent.greetCooldown <= 0) {
+          agent.bubbleText = 'Hi there! Press [E] to pose or dance! 👋';
+          agent.bubbleTimer = 3.2;
+          agent.greetCooldown = 12;
+        }
+      }
+      // Keep attentive timer refreshed so Mii never bolts mid-approach
+      agent.activityTimer = Math.max(agent.activityTimer, 1.5);
       return;
     }
   }
@@ -638,8 +937,8 @@ export function stepSkeletalMiiAgent(
     const dist = Math.hypot(dx, dz);
 
     if (dist < 1.1) {
-      // Arrived! Pick a fun plaza activity
       agent.speed = 0;
+      agent.waypoints = [];
       const pause = pickPauseActivity(rand, ctx.isNight);
       agent.activity = pause.activity;
       agent.activityTimer = pause.duration;
@@ -653,25 +952,27 @@ export function stepSkeletalMiiAgent(
     }
 
     const walkSpeed = 2.25 * speedScale;
-    const step = Math.min(dist, walkSpeed * dt);
-    const steerX = dx / dist + repulsion.rx * 1.25;
-    const steerZ = dz / dist + repulsion.rz * 1.25;
-    const pathRes = moveWithObstaclePathfinding(
-      agent,
-      steerX,
-      steerZ,
-      step,
-      radius,
-      ctx.resolveMove,
+    const { res: pathRes, step } = stepTowardWithPathfinding(
+      agent.targetX,
+      agent.targetZ,
+      walkSpeed,
+      repulsion.rx * 1.25,
+      repulsion.rz * 1.25,
     );
 
-    if (pathRes.blockedAll || pathRes.moved < step * 0.18) {
+    if (pathRes.blockedAll || pathRes.moved < step * 0.14) {
       agent.stuckCounter += 1;
-      if (agent.stuckCounter >= 3) {
+      // Clear cached waypoints once mid-stuck to force a fresh A* detour before changing destination
+      if (agent.stuckCounter === 5) {
+        agent.waypoints = [];
+        agent.replanCooldown = 0;
+      }
+      if (agent.stuckCounter >= 18) {
         const alt = pickNextPlazaDestination(agent, rand);
         agent.targetX = alt.x;
         agent.targetZ = alt.z;
         agent.targetLabel = alt.label;
+        agent.waypoints = [];
         agent.stuckCounter = 0;
         agent.detourSide = (agent.detourSide * -1) as 1 | -1;
       }
@@ -687,7 +988,6 @@ export function stepSkeletalMiiAgent(
 
     agent.activityTimer -= dt;
     if (agent.activityTimer <= 0) {
-      // Take a spontaneous activity break mid-stroll
       agent.speed = 0;
       const pause = pickPauseActivity(rand, ctx.isNight);
       agent.activity = pause.activity;
@@ -703,7 +1003,6 @@ export function stepSkeletalMiiAgent(
   nudgeApartIfCrowded();
   agent.activityTimer -= dt;
 
-  // Gently look toward player if standing nearby while waving/idling
   if (ctx.playerInPlaza && (agent.activity === 'wave' || agent.activity === 'idle')) {
     const pdx = ctx.playerX - agent.x;
     const pdz = ctx.playerZ - agent.z;
@@ -717,8 +1016,9 @@ export function stepSkeletalMiiAgent(
     agent.targetX = nextDest.x;
     agent.targetZ = nextDest.z;
     agent.targetLabel = nextDest.label;
+    agent.waypoints = [];
     agent.activity = nextDest.label === 'Open Promenade' ? 'walk' : 'visit_landmark';
-    agent.activityTimer = 7.0 + rand() * 5.0;
+    agent.activityTimer = 9.0 + rand() * 5.0;
     if (rand() < 0.65) {
       agent.bubbleText = nextDest.quip;
       agent.bubbleTimer = 3.0;

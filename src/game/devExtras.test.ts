@@ -13,7 +13,11 @@ import {
   validateGlbHeader,
   sanitizeSkeletalMiiSpec,
   formatBytesCompact,
+  mergeSkeletalMiiLists,
+  packSkeletalMiisZip,
+  unpackSkeletalMiisZip,
 } from './skeletalMiiStore';
+import { SKELETAL_PLAZA_DESTINATIONS } from './skeletalMiiBehavior';
 import {
   FLIGHT_INTERIOR_MAX_Y,
   FLIGHT_PLAZA_MAX_Y,
@@ -216,8 +220,8 @@ test('Rigged GLB Mii defaults to wandering & auto animation and explores plaza a
   assert.ok(agent.x > startX, 'Rigged Mii should walk toward target');
   assert.ok(agent.speed > 0.5);
 
-  // Obstacle collision recovery picks a new destination cleanly after 3 blocked steps
-  agent.stuckCounter = 2;
+  // Obstacle collision recovery picks a new destination cleanly after 18 blocked steps
+  agent.stuckCounter = 17;
   agent.targetX = 25;
   agent.targetZ = 25;
   stepSkeletalMiiAgent(
@@ -738,5 +742,240 @@ test('Rigged NPC steers smoothly around colliding walls/obstacles to reach doorw
   assert.ok(agent.z < 9.0, `Expected NPC to clear behind the wall (z=${agent.z.toFixed(2)})`);
   assert.equal(reached, true, `Expected NPC to reach doorway target (0, 6), ended at (${agent.x.toFixed(2)}, ${agent.z.toFixed(2)})`);
 });
+
+test('Rigged NPC navigates around a wide plaza building collider to reach its entrance doorway', () => {
+  // All plaza destinations sit cleanly outside colliders on walkable promenade/entrance spots
+  for (const dest of SKELETAL_PLAZA_DESTINATIONS) {
+    const check = resolveMovement(dest.x, dest.z, 0, 0, 'plaza', 0.68);
+    assert.equal(
+      check.collided,
+      false,
+      `Destination "${dest.label}" at (${dest.x}, ${dest.z}) overlaps a collider!`,
+    );
+  }
+
+  // Spawn behind Mahigo Home (at x=-18, z=-24) and route around the entire building to Mahigo Home Doorway (-18, -9.8)
+  const spec = sanitizeSkeletalMiiSpec({
+    id: 'building-pathfinder',
+    name: 'Doorway Finder',
+    hasSkeleton: true,
+    boneCount: 9,
+    x: -18,
+    z: -24,
+    behaviorMode: 'wander',
+    wanderEnabled: true,
+  })!;
+  const agent = createSkeletalMiiAgentState(spec);
+  agent.activity = 'visit_landmark';
+  agent.targetX = -18;
+  agent.targetZ = -9.8;
+  agent.targetLabel = 'Mahigo Home Doorway';
+  agent.activityTimer = 30;
+
+  let reachedDoor = false;
+  for (let tick = 0; tick < 220; tick++) {
+    stepSkeletalMiiAgent(agent, spec, {
+      dt: 0.08,
+      elapsed: tick * 0.08,
+      playerX: 25,
+      playerZ: 25,
+      playerInPlaza: true,
+      isNight: false,
+      resolveMove: (x, z, dx, dz, radius) => resolveMovement(x, z, dx, dz, 'plaza', radius),
+    });
+    if (Math.hypot(agent.x - -18, agent.z - -9.8) <= 1.25) {
+      reachedDoor = true;
+      break;
+    }
+  }
+
+  assert.equal(
+    reachedDoor,
+    true,
+    `Expected NPC to find path around Mahigo Home to doorway (-18, -9.8), ended at (${agent.x.toFixed(2)}, ${agent.z.toFixed(2)})`,
+  );
+});
+
+test('Approaching or interacting with a Rigged Mii pauses it in front of the player instead of walking away', () => {
+  const spec = sanitizeSkeletalMiiSpec({
+    id: 'approachable-mii',
+    name: 'Friendly Rig',
+    hasSkeleton: true,
+    boneCount: 9,
+    x: 0,
+    z: 8,
+    behaviorMode: 'auto',
+    wanderEnabled: true,
+  })!;
+  const agent = createSkeletalMiiAgentState(spec);
+  agent.activity = 'walk';
+  agent.targetX = 20;
+  agent.targetZ = 20;
+  agent.greetCooldown = 8; // Even while greetCooldown > 0, coming close must pause the Mii!
+
+  const startX = agent.x;
+  const startZ = agent.z;
+
+  for (let tick = 0; tick < 20; tick++) {
+    stepSkeletalMiiAgent(agent, spec, {
+      dt: 0.08,
+      elapsed: tick * 0.08,
+      playerX: 0,
+      playerZ: 10.2,
+      playerInPlaza: true,
+      isNight: false,
+      resolveMove: (x, z, dx, dz) => ({ x: x + dx, z: z + dz, collided: false }),
+    });
+  }
+  assert.equal(agent.speed, 0);
+  assert.ok(
+    Math.hypot(agent.x - startX, agent.z - startZ) < 0.05,
+    'Wandering Mii ran away while player approached within 3.5m!',
+  );
+
+  // While [E] modal is open, Mii freezes cleanly, turns toward player, and holds chosen pose
+  agent.activity = 'dance';
+  stepSkeletalMiiAgent(agent, { ...spec, pose: 'peace' }, {
+    dt: 0.08,
+    elapsed: 2.0,
+    playerX: 2.2,
+    playerZ: 8,
+    playerInPlaza: true,
+    isInteractingWithPlayer: true,
+    isNight: false,
+    resolveMove: (x, z, dx, dz) => ({ x: x + dx, z: z + dz, collided: false }),
+  });
+  assert.equal(agent.speed, 0);
+  assert.equal(agent.activity, 'peace');
+});
+
+test('Hides stray LineSegments armature helpers from imported GLBs by default and enforces explicitPose over clips', () => {
+  const scene = buildTestHumanoidScene('standard');
+  const strayArmatureLines = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, 1.5, 0),
+    ]),
+    new THREE.LineBasicMaterial({ color: 0x00ff88 }),
+  );
+  scene.add(strayArmatureLines);
+
+  const clip = new THREE.AnimationClip('Idle_Wave', 1.0, [
+    new THREE.QuaternionKeyframeTrack('RightArm.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1]),
+  ]);
+
+  const actor = createSkeletalMiiActor(
+    {
+      scene,
+      animations: [clip],
+      hasSkeleton: true,
+      boneCount: 9,
+      boneNames: ['Hips', 'Chest', 'Head', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftLeg', 'RightLeg'],
+      mappedRoles: ['hips', 'chest', 'head', 'leftArm', 'rightArm', 'leftForeArm', 'rightForeArm', 'leftLeg', 'rightLeg'],
+      animationNames: ['Idle_Wave'],
+      meshCount: 2,
+    },
+    { scale: 1, animationMode: 'auto', showSkeletonHelper: false },
+  );
+
+  // Stray GLB LineSegments must be hidden unless user explicitly enables Bones
+  let foundVisibleLine = false;
+  actor.group.traverse((obj) => {
+    if ((obj as THREE.LineSegments).isLineSegments && obj.visible) {
+      foundVisibleLine = true;
+    }
+  });
+  assert.equal(foundVisibleLine, false, 'Expected GLB armature lines to be hidden by default');
+
+  actor.setShowSkeleton(true);
+  let visibleAfterToggle = 0;
+  actor.group.traverse((obj) => {
+    if ((obj as THREE.LineSegments).isLineSegments && obj.visible) visibleAfterToggle++;
+  });
+  assert.ok(visibleAfterToggle >= 1);
+
+  actor.setShowSkeleton(false);
+  let visibleAfterOff = 0;
+  actor.group.traverse((obj) => {
+    if ((obj as THREE.LineSegments).isLineSegments && obj.visible) visibleAfterOff++;
+  });
+  assert.equal(visibleAfterOff, 0);
+
+  // explicitPose bypasses matching GLB clips in auto mode so procedural poses always work
+  actor.update(0.05, {
+    elapsed: 1.0,
+    activity: 'wave',
+    speed: 0,
+    animationMode: 'auto',
+    explicitPose: true,
+  });
+  assert.equal(actor.activeModeLabel, 'Procedural Bones (wave)');
+  actor.dispose();
+});
+
+test('Save All Rigged NPCs as .zip & Import .zip preserves specs and binary GLB buffers cleanly', async () => {
+  const makeFakeGlb = (tagByte: number): ArrayBuffer => {
+    const buf = new ArrayBuffer(32);
+    const view = new DataView(buf);
+    view.setUint32(0, 0x46546c67, true); // "glTF"
+    view.setUint32(4, 2, true); // version 2
+    view.setUint32(8, 32, true); // length
+    new Uint8Array(buf)[12] = tagByte;
+    return buf;
+  };
+
+  const memoryBlobs = new Map<string, ArrayBuffer>();
+  memoryBlobs.set('rig-alpha', makeFakeGlb(0xaa));
+  memoryBlobs.set('rig-beta', makeFakeGlb(0xbb));
+
+  const specs = [
+    sanitizeSkeletalMiiSpec({
+      id: 'rig-alpha',
+      name: 'Alpha Rig',
+      pose: 'peace',
+      hasSkeleton: true,
+      boneCount: 9,
+      sizeBytes: 32,
+      showSkeletonHelper: false,
+      skeletonHelperExplicit: true,
+    })!,
+    sanitizeSkeletalMiiSpec({
+      id: 'rig-beta',
+      name: 'Beta Rig',
+      pose: 'dance',
+      hasSkeleton: true,
+      boneCount: 15,
+      sizeBytes: 32,
+      showSkeletonHelper: true,
+      skeletonHelperExplicit: true,
+    })!,
+  ];
+
+  const packed = await packSkeletalMiisZip(specs, async (id) => memoryBlobs.get(id) ?? null);
+  assert.equal(packed.packedCount, 2);
+  assert.equal(packed.skippedNames.length, 0);
+  assert.ok(packed.zipBytes.length > 100);
+
+  const restoredBlobs = new Map<string, ArrayBuffer>();
+  const unpacked = await unpackSkeletalMiisZip(packed.zipBytes, async (id, buf) => {
+    restoredBlobs.set(id, buf);
+    return true;
+  });
+
+  assert.equal(unpacked.specs.length, 2);
+  assert.equal(unpacked.specs[0].name, 'Alpha Rig');
+  assert.equal(unpacked.specs[0].pose, 'peace');
+  assert.equal(unpacked.specs[0].showSkeletonHelper, false);
+  assert.equal(unpacked.specs[1].name, 'Beta Rig');
+  assert.equal(unpacked.specs[1].pose, 'dance');
+  assert.equal(unpacked.specs[1].showSkeletonHelper, true);
+
+  assert.equal(new Uint8Array(restoredBlobs.get('rig-alpha')!)[12], 0xaa);
+  assert.equal(new Uint8Array(restoredBlobs.get('rig-beta')!)[12], 0xbb);
+
+  const merged = mergeSkeletalMiiLists([specs[0]], unpacked.specs);
+  assert.equal(merged.length, 2);
+});
+
 
 

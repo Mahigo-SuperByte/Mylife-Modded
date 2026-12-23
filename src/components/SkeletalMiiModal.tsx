@@ -82,7 +82,12 @@ export const SkeletalMiiModal: React.FC<SkeletalMiiModalProps> = ({
 
   const setPose = (poseId: SkeletalMiiPoseId, label: string) => {
     switchAudio.playUiClick();
-    onUpdateMii(mii.id, { pose: poseId });
+    onUpdateMii(mii.id, {
+      pose: poseId,
+      ...(poseId !== 'auto' && mii.animationMode === 'clip'
+        ? { animationMode: 'auto' as const }
+        : {}),
+    });
     if (poseId !== 'auto') {
       const voice = pickTtsVoiceForNpc({ name: mii.name, country: 'Bangladesh', role: mii.role });
       void speakMiiText(`Striking ${label}!`, voice, setIsSpeaking);

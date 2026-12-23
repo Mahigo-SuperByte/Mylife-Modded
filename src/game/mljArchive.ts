@@ -791,12 +791,25 @@ interface RawZipEntry {
   crc32: number;
 }
 
-export async function readZipArchive(bytes: Uint8Array): Promise<RawZipEntry[]> {
-  if (bytes.length > MAX_MLJ_ARCHIVE_BYTES) {
-    throw new Error(`Archive exceeds ${Math.round(MAX_MLJ_ARCHIVE_BYTES / (1024 * 1024))} MB limit.`);
+export interface ZipReadLimits {
+  maxArchiveBytes?: number;
+  maxEntryBytes?: number;
+  maxEntryCount?: number;
+}
+
+export async function readZipArchive(
+  bytes: Uint8Array,
+  limits?: ZipReadLimits,
+): Promise<RawZipEntry[]> {
+  const maxArchiveBytes = limits?.maxArchiveBytes ?? MAX_MLJ_ARCHIVE_BYTES;
+  const maxEntryBytes = limits?.maxEntryBytes ?? MAX_MLJ_ENTRY_BYTES;
+  const maxEntryCount = limits?.maxEntryCount ?? MAX_MLJ_ENTRY_COUNT;
+
+  if (bytes.length > maxArchiveBytes) {
+    throw new Error(`Archive exceeds ${Math.round(maxArchiveBytes / (1024 * 1024))} MB limit.`);
   }
   if (bytes.length < 22) {
-    throw new Error('File is too small to be a valid .mlj archive.');
+    throw new Error('File is too small to be a valid ZIP archive.');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -810,20 +823,20 @@ export async function readZipArchive(bytes: Uint8Array): Promise<RawZipEntry[]> 
     }
   }
   if (eocdOffset < 0) {
-    throw new Error('Missing ZIP End-of-Central-Directory signature in .mlj archive.');
+    throw new Error('Missing ZIP End-of-Central-Directory signature in archive.');
   }
 
   const totalEntries = view.getUint16(eocdOffset + 10, true);
   const centralOffset = view.getUint32(eocdOffset + 16, true);
-  if (totalEntries > MAX_MLJ_ENTRY_COUNT) {
-    throw new Error(`Archive contains too many entries (${totalEntries} > ${MAX_MLJ_ENTRY_COUNT}).`);
+  if (totalEntries > maxEntryCount) {
+    throw new Error(`Archive contains too many entries (${totalEntries} > ${maxEntryCount}).`);
   }
 
   const entries: RawZipEntry[] = [];
   let ptr = centralOffset;
   for (let i = 0; i < totalEntries; i++) {
     if (ptr + 46 > bytes.length || view.getUint32(ptr, true) !== 0x02014b50) {
-      throw new Error('Corrupted ZIP central directory header in .mlj archive.');
+      throw new Error('Corrupted ZIP central directory header in archive.');
     }
     const method = view.getUint16(ptr + 10, true);
     const expectedCrc = view.getUint32(ptr + 16, true);
@@ -835,7 +848,7 @@ export async function readZipArchive(bytes: Uint8Array): Promise<RawZipEntry[]> 
     const localHeaderOffset = view.getUint32(ptr + 42, true);
 
     if (ptr + 46 + nameLen > bytes.length) {
-      throw new Error('Truncated filename in .mlj archive.');
+      throw new Error('Truncated filename in archive.');
     }
     const rawName = textDecoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
     ptr += 46 + nameLen + extraLen + commentLen;
@@ -847,7 +860,7 @@ export async function readZipArchive(bytes: Uint8Array): Promise<RawZipEntry[]> 
     if (!safePath) {
       throw new Error(`Unsafe archive path rejected: "${rawName}"`);
     }
-    if (uncompressedSize > MAX_MLJ_ENTRY_BYTES || compressedSize > MAX_MLJ_ARCHIVE_BYTES) {
+    if (uncompressedSize > maxEntryBytes || compressedSize > maxArchiveBytes) {
       throw new Error(`Archive entry "${safePath}" exceeds size limit.`);
     }
 
@@ -867,7 +880,7 @@ export async function readZipArchive(bytes: Uint8Array): Promise<RawZipEntry[]> 
       data = slice.slice();
     } else if (method === 8) {
       data = await inflateRawBytes(slice);
-      if (data.length > MAX_MLJ_ENTRY_BYTES) {
+      if (data.length > maxEntryBytes) {
         throw new Error(`Decompressed entry "${safePath}" exceeds size limit.`);
       }
     } else {

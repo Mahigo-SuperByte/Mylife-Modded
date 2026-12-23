@@ -143,7 +143,7 @@ export interface BuiltWorldResult {
     elapsed: number,
     dt: number,
     nightFactor?: number,
-    playerCtx?: { x: number; z: number; inPlaza: boolean },
+    playerCtx?: { x: number; z: number; inPlaza: boolean; interactingSkeletalMiiId?: string | null },
   ) => void;
   getSwingSeatTransform: (index?: number) => { x: number; y: number; z: number; angle: number };
   getDynamicObjectColliders: (zone?: WorldZone) => CircleCollider[];
@@ -4872,7 +4872,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
       elapsed: number,
       dt: number,
       nightFactor = 0,
-      playerCtx?: { x: number; z: number; inPlaza: boolean },
+      playerCtx?: { x: number; z: number; inPlaza: boolean; interactingSkeletalMiiId?: string | null },
     ) => {
       const inPlaza = plazaGroup.visible;
       // Update live MyLife TV billboard & home TV shaders / Canvas2D textures only when visible
@@ -4898,15 +4898,15 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             z: p.z,
             radius: p.radius,
           }));
-          if (playerCtx?.inPlaza) {
-            dynamicObstacles.push({ x: playerCtx.x, z: playerCtx.z, radius: 0.6 });
-          }
           if (vehiclesVisible) {
             for (const v of ringVehicles) {
               dynamicObstacles.push({ x: v.x, z: v.z, radius: v.radius });
             }
           }
           const followIndex = followerIds.indexOf(entry.spec.id);
+          const isInteractingWithPlayer =
+            Boolean(playerCtx?.interactingSkeletalMiiId) &&
+            playerCtx?.interactingSkeletalMiiId === entry.spec.id;
 
           stepSkeletalMiiAgent(entry.agent, entry.spec, {
             dt,
@@ -4914,12 +4914,24 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             playerX: playerCtx?.x ?? 0,
             playerZ: playerCtx?.z ?? 14,
             playerInPlaza: Boolean(playerCtx?.inPlaza),
+            isInteractingWithPlayer,
             isNight: nightFactor > 0.4,
             peers,
             followIndex: followIndex >= 0 ? followIndex : 0,
             followCount: followerIds.length,
-            resolveMove: (x, z, dx, dz, radius) =>
-              resolveMovement(x, z, dx, dz, 'plaza', radius, dynamicObstacles),
+            resolveMove: (x, z, dx, dz, radius) => {
+              // Avoid shoving stationary/greeting/interacting NPCs backward when player walks up for [E];
+              // only steer around player while NPC itself is actively stepping forward.
+              const shouldAvoidPlayer =
+                Boolean(playerCtx?.inPlaza) &&
+                !isInteractingWithPlayer &&
+                (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) &&
+                Math.hypot(x - (playerCtx?.x ?? 0), z - (playerCtx?.z ?? 14)) >= radius + 0.55;
+              const obs = shouldAvoidPlayer
+                ? [...dynamicObstacles, { x: playerCtx!.x, z: playerCtx!.z, radius: 0.5 }]
+                : dynamicObstacles;
+              return resolveMovement(x, z, dx, dz, 'plaza', radius, obs);
+            },
           });
           entry.wrapper.position.set(entry.agent.x, entry.agent.y, entry.agent.z);
           entry.wrapper.rotation.y = entry.agent.yaw;
@@ -4930,6 +4942,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             playSpeed: entry.spec.playSpeed,
             animationMode: entry.spec.animationMode,
             preferredClip: entry.spec.animationName,
+            explicitPose: Boolean(entry.spec.pose && entry.spec.pose !== 'auto'),
           });
           // Sync floating speech bubble when text changes
           const nextBubble = entry.agent.bubbleText;
@@ -5700,6 +5713,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
         const sig = `${spec.id}|${spec.scale}|${spec.fileName}|${spec.sizeBytes}`;
         const posSig = `${spec.x}|${spec.z}|${spec.yaw}`;
         const existing = skeletalActors.get(spec.id);
+        const showBones = Boolean(spec.showSkeletonHelper && spec.skeletonHelperExplicit);
         if (existing && existing.sig === sig) {
           existing.spec = spec;
           // Teleport only if user explicitly dragged placement X/Z sliders in Developer Tools
@@ -5712,7 +5726,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             existing.wrapper.rotation.y = spec.yaw;
           }
           existing.handle.setAnimation(spec.animationName, spec.playSpeed, spec.animationMode);
-          existing.handle.setShowSkeleton(spec.showSkeletonHelper);
+          existing.handle.setShowSkeleton(showBones);
           return;
         }
         if (existing) {
@@ -5736,7 +5750,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
               animationName: spec.animationName,
               animationMode: spec.animationMode,
               playSpeed: spec.playSpeed,
-              showSkeletonHelper: spec.showSkeletonHelper,
+              showSkeletonHelper: showBones,
             });
             const agent = createSkeletalMiiAgentState(spec);
             // If another Rigged NPC already occupies this spawn spot, push cleanly aside so they start spaced out

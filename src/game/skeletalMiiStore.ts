@@ -1,6 +1,10 @@
+import { readZipArchive, writeZipArchive, type ZipInputFile } from './mljArchive';
+
 export const SKELETAL_MII_DB_NAME = 'mahigo_skeletal_mii_glb_v1';
 export const SKELETAL_MII_STORE_NAME = 'glb_blobs';
 export const MAX_GLB_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_SKELETAL_ZIP_BYTES = 64 * 1024 * 1024; // 64 MB
+export const SKELETAL_ZIP_FORMAT = 'mahigo-rigged-npcs-zip-v1';
 
 export type SkeletalMiiBehaviorMode =
   | 'auto'
@@ -313,3 +317,184 @@ export async function deleteGlbBlob(id: string): Promise<void> {
     }
   });
 }
+
+// ── .zip Export / Import Bundle for All Rigged GLB NPCs ─────────────────────
+
+export interface SkeletalMiisZipManifestEntry {
+  spec: CustomSkeletalMiiSpec;
+  glbPath: string;
+}
+
+export interface SkeletalMiisZipManifest {
+  format: typeof SKELETAL_ZIP_FORMAT;
+  exportedAt: string;
+  count: number;
+  entries: SkeletalMiisZipManifestEntry[];
+}
+
+const zipTextEncoder = new TextEncoder();
+const zipTextDecoder = new TextDecoder();
+
+export async function packSkeletalMiisZip(
+  specs: readonly CustomSkeletalMiiSpec[],
+  loadBlobFn: (id: string) => Promise<ArrayBuffer | null> = loadGlbBlob,
+): Promise<{
+  zipBytes: Uint8Array;
+  packedCount: number;
+  skippedNames: string[];
+}> {
+  const files: ZipInputFile[] = [];
+  const manifestEntries: SkeletalMiisZipManifestEntry[] = [];
+  const skippedNames: string[] = [];
+
+  for (const raw of specs) {
+    const spec = sanitizeSkeletalMiiSpec(raw);
+    if (!spec) continue;
+    const buf = await loadBlobFn(spec.id);
+    if (!buf || buf.byteLength < 12) {
+      skippedNames.push(spec.name);
+      continue;
+    }
+    const check = validateGlbHeader(new Uint8Array(buf));
+    if (!check.ok) {
+      skippedNames.push(spec.name);
+      continue;
+    }
+    const glbPath = `models/${spec.id}.glb`;
+    manifestEntries.push({ spec, glbPath });
+    files.push({
+      path: glbPath,
+      data: new Uint8Array(buf.slice(0)),
+    });
+  }
+
+  if (manifestEntries.length === 0) {
+    throw new Error('No valid Rigged GLB models were found in storage to save.');
+  }
+
+  const manifest: SkeletalMiisZipManifest = {
+    format: SKELETAL_ZIP_FORMAT,
+    exportedAt: new Date().toISOString(),
+    count: manifestEntries.length,
+    entries: manifestEntries,
+  };
+
+  files.unshift({
+    path: 'manifest.json',
+    data: zipTextEncoder.encode(JSON.stringify(manifest, null, 2)),
+  });
+
+  return {
+    zipBytes: writeZipArchive(files),
+    packedCount: manifestEntries.length,
+    skippedNames,
+  };
+}
+
+export async function unpackSkeletalMiisZip(
+  zipBytes: Uint8Array,
+  saveBlobFn: (id: string, buffer: ArrayBuffer) => Promise<boolean> = saveGlbBlob,
+): Promise<{
+  specs: CustomSkeletalMiiSpec[];
+  skippedNames: string[];
+}> {
+  const entries = await readZipArchive(zipBytes, {
+    maxArchiveBytes: MAX_SKELETAL_ZIP_BYTES,
+    maxEntryBytes: MAX_GLB_BYTES + 65536,
+    maxEntryCount: 64,
+  });
+
+  const entryByPath = new Map<string, Uint8Array>();
+  for (const e of entries) {
+    entryByPath.set(e.path.toLowerCase(), e.data);
+  }
+
+  const restored: CustomSkeletalMiiSpec[] = [];
+  const skippedNames: string[] = [];
+
+  const manifestBytes = entryByPath.get('manifest.json');
+  if (manifestBytes) {
+    let parsed: Partial<SkeletalMiisZipManifest> | null = null;
+    try {
+      parsed = JSON.parse(zipTextDecoder.decode(manifestBytes)) as Partial<SkeletalMiisZipManifest>;
+    } catch {
+      throw new Error('manifest.json inside Rigged NPCs .zip is corrupted.');
+    }
+    if (parsed?.format && parsed.format !== SKELETAL_ZIP_FORMAT) {
+      throw new Error(`Unsupported Rigged NPC archive format: ${String(parsed.format)}`);
+    }
+    const list = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    for (const item of list) {
+      const cleanSpec = sanitizeSkeletalMiiSpec(item?.spec);
+      const glbPath = typeof item?.glbPath === 'string' ? item.glbPath.toLowerCase() : '';
+      const rawGlb = glbPath ? entryByPath.get(glbPath) : undefined;
+      if (!cleanSpec || !rawGlb) {
+        if (item?.spec?.name) skippedNames.push(String(item.spec.name));
+        continue;
+      }
+      const check = validateGlbHeader(rawGlb);
+      if (!check.ok) {
+        skippedNames.push(cleanSpec.name);
+        continue;
+      }
+      const buf = rawGlb.buffer.slice(rawGlb.byteOffset, rawGlb.byteOffset + rawGlb.byteLength) as ArrayBuffer;
+      const saved = await saveBlobFn(cleanSpec.id, buf);
+      if (!saved) {
+        skippedNames.push(cleanSpec.name);
+        continue;
+      }
+      restored.push({ ...cleanSpec, sizeBytes: buf.byteLength });
+      if (restored.length >= 16) break;
+    }
+  } else {
+    // Also accept plain .zip folders containing standalone .glb files
+    for (const e of entries) {
+      if (!e.path.toLowerCase().endsWith('.glb')) continue;
+      const check = validateGlbHeader(e.data);
+      if (!check.ok) {
+        skippedNames.push(e.path);
+        continue;
+      }
+      const baseName = e.path.split('/').pop()?.replace(/\.glb$/i, '') || 'Rigged Mii';
+      const id = `skeletal-zip-${baseName.toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 32)}-${restored.length + 1}`;
+      const buf = e.data.buffer.slice(e.data.byteOffset, e.data.byteOffset + e.data.byteLength) as ArrayBuffer;
+      const saved = await saveBlobFn(id, buf);
+      if (!saved) {
+        skippedNames.push(baseName);
+        continue;
+      }
+      const clean = sanitizeSkeletalMiiSpec({
+        id,
+        name: baseName,
+        fileName: e.path.split('/').pop() || `${baseName}.glb`,
+        sizeBytes: buf.byteLength,
+        hasSkeleton: true,
+        showSkeletonHelper: false,
+        skeletonHelperExplicit: false,
+      });
+      if (clean) restored.push(clean);
+      if (restored.length >= 16) break;
+    }
+  }
+
+  if (restored.length === 0) {
+    throw new Error('No valid Rigged GLB NPCs found in this .zip file.');
+  }
+
+  return { specs: restored, skippedNames };
+}
+
+export function mergeSkeletalMiiLists(
+  existing: readonly CustomSkeletalMiiSpec[],
+  incoming: readonly CustomSkeletalMiiSpec[],
+): CustomSkeletalMiiSpec[] {
+  const byId = new Map<string, CustomSkeletalMiiSpec>();
+  for (const item of existing) {
+    byId.set(item.id, item);
+  }
+  for (const item of incoming) {
+    byId.set(item.id, item);
+  }
+  return Array.from(byId.values()).slice(0, 16);
+}
+
