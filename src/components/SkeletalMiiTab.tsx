@@ -12,6 +12,7 @@ import {
   FolderUp,
 } from 'lucide-react';
 import {
+  BUILDING_ZONE_OPTIONS,
   MAX_GLB_BYTES,
   MAX_SKELETAL_ZIP_BYTES,
   SKELETAL_MII_POSES,
@@ -28,6 +29,7 @@ import {
   type SkeletalMiiBehaviorMode,
   type SkeletalMiiPoseId,
 } from '../game/skeletalMiiStore';
+import type { WorldZone } from '../game/types';
 import {
   generateSampleRiggedMiiGlb,
   parseSkeletalMiiGlb,
@@ -51,6 +53,7 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [spawnName, setSpawnName] = useState('Rigged Mii');
+  const [spawnZone, setSpawnZone] = useState<WorldZone>('plaza');
   const [spawnX, setSpawnX] = useState(3.5);
   const [spawnZ, setSpawnZ] = useState(6.5);
   const [spawnScale, setSpawnScale] = useState(1.0);
@@ -71,16 +74,22 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
         throw new Error('Could not save GLB binary to browser IndexedDB storage.');
       }
 
+      const isSpawnPlaza = spawnZone === 'plaza';
+      const buildingLabel =
+        BUILDING_ZONE_OPTIONS.find((o) => o.value === spawnZone)?.label ?? spawnZone;
       const spec: CustomSkeletalMiiSpec = {
         id,
         name: (overrideName ?? spawnName).trim() || fileName.replace(/\.glb$/i, ''),
         role: parsed.hasSkeleton ? `Rigged Mii (${parsed.boneCount} bones)` : 'Full-Body GLB Mii',
-        greeting: 'Hey! I am an imported rigged Mii exploring Mahigo Plaza!',
+        greeting: isSpawnPlaza
+          ? 'Hey! I am an imported rigged Mii exploring Mahigo Plaza!'
+          : `Hey! Welcome to my place inside ${buildingLabel}!`,
         fileName,
         sizeBytes: buffer.byteLength,
-        x: spawnX,
-        z: spawnZ,
-        yaw: 0,
+        zone: spawnZone,
+        x: isSpawnPlaza ? spawnX : 0,
+        z: isSpawnPlaza ? spawnZ : 5.0,
+        yaw: isSpawnPlaza ? 0 : Math.PI,
         scale: spawnScale,
         animationName: parsed.animationNames[0] ?? '',
         animationMode: 'auto',
@@ -105,7 +114,9 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
       });
       switchAudio.playPurchaseFanfare();
       onNotify(
-        `Added "${spec.name}" (${parsed.boneCount} bones, ${parsed.mappedRoles.length} mapped limbs, ${parsed.animationNames.length} clips) — wandering Mahigo Plaza!`,
+        isSpawnPlaza
+          ? `Added "${spec.name}" (${parsed.boneCount} bones, ${parsed.mappedRoles.length} mapped limbs, ${parsed.animationNames.length} clips) — wandering Mahigo Plaza!`
+          : `Added "${spec.name}" inside ${buildingLabel}!`,
       );
     } catch (err) {
       switchAudio.playUiBack();
@@ -285,7 +296,7 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
 
       {/* Placement defaults + Upload zone */}
       <div className="p-4 rounded-xl bg-slate-950/60 border border-white/10 space-y-4">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           <label className="space-y-1">
             <span className="text-[11px] font-semibold text-slate-300">Display Name</span>
             <input
@@ -296,15 +307,31 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
             />
           </label>
           <label className="space-y-1">
+            <span className="text-[11px] font-semibold text-slate-300">Spawn Zone / Building</span>
+            <select
+              data-testid="spawn-zone-select"
+              value={spawnZone}
+              onChange={(e) => setSpawnZone(e.target.value as WorldZone)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white font-medium"
+            >
+              {BUILDING_ZONE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.emoji} {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
             <span className="text-[11px] font-semibold text-slate-300">Plaza X ({spawnX.toFixed(1)}m)</span>
             <input
               type="range"
               min={-30}
               max={30}
               step={0.5}
+              disabled={spawnZone !== 'plaza'}
               value={spawnX}
               onChange={(e) => setSpawnX(Number(e.target.value))}
-              className="w-full accent-emerald-500 mt-1.5"
+              className="w-full accent-emerald-500 mt-1.5 disabled:opacity-40"
             />
           </label>
           <label className="space-y-1">
@@ -314,9 +341,10 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
               min={-30}
               max={30}
               step={0.5}
+              disabled={spawnZone !== 'plaza'}
               value={spawnZ}
               onChange={(e) => setSpawnZ(Number(e.target.value))}
-              className="w-full accent-emerald-500 mt-1.5"
+              className="w-full accent-emerald-500 mt-1.5 disabled:opacity-40"
             />
           </label>
           <label className="space-y-1">
@@ -452,6 +480,15 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
                     <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-[10px] font-bold text-emerald-200">
                       {m.hasSkeleton ? `${m.boneCount} bones` : 'Static GLB'}
                     </span>
+                    {m.zone && m.zone !== 'plaza' ? (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/35 text-[10px] font-bold text-amber-200">
+                        Inside {BUILDING_ZONE_OPTIONS.find((o) => o.value === m.zone)?.label ?? m.zone}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/35 text-[10px] font-bold text-sky-200">
+                        Plaza
+                      </span>
+                    )}
                     <span className="text-[11px] font-mono-num text-slate-400">
                       {formatBytesCompact(m.sizeBytes)} · {m.meshCount} mesh(es)
                     </span>
@@ -503,8 +540,41 @@ export const SkeletalMiiTab: React.FC<SkeletalMiiTabProps> = ({
                 </div>
               </div>
 
-              {/* Behavior, Pose, Animation Driver & Position controls */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+              {/* Behavior, Pose, Animation Driver, Location & Position controls */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-7 gap-2.5 text-xs">
+                <label className="space-y-1">
+                  <span className="text-[10px] text-slate-400">Location / Building</span>
+                  <select
+                    data-testid={`zone-select-${m.id}`}
+                    value={m.zone ?? 'plaza'}
+                    onChange={(e) => {
+                      const nextZone = e.target.value as WorldZone;
+                      switchAudio.playUiClick();
+                      const isNextPlaza = nextZone === 'plaza';
+                      updateMii(m.id, {
+                        zone: nextZone,
+                        x: isNextPlaza ? 0 : 0,
+                        z: isNextPlaza ? 10 : 5.0,
+                        yaw: isNextPlaza ? 0 : Math.PI,
+                      });
+                      const label =
+                        BUILDING_ZONE_OPTIONS.find((o) => o.value === nextZone)?.label ?? nextZone;
+                      onNotify(
+                        isNextPlaza
+                          ? `Moved "${m.name}" to Mahigo Plaza Outside`
+                          : `Moved "${m.name}" inside ${label}`,
+                      );
+                    }}
+                    className="w-full px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-white font-medium"
+                  >
+                    {BUILDING_ZONE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.emoji} {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 <label className="space-y-1">
                   <span className="text-[10px] text-slate-400">Behavior Mode</span>
                   <select

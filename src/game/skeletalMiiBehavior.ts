@@ -1,9 +1,12 @@
-import type {
-  CustomSkeletalMiiSpec,
-  SkeletalMiiAnimationMode,
-  SkeletalMiiBehaviorMode,
-  SkeletalMiiPoseId,
+import type { WorldZone } from './types';
+import {
+  BUILDING_ZONE_OPTIONS,
+  type CustomSkeletalMiiSpec,
+  type SkeletalMiiAnimationMode,
+  type SkeletalMiiBehaviorMode,
+  type SkeletalMiiPoseId,
 } from './skeletalMiiStore';
+import { BUILDINGS, isHomeLikeZone } from './worldData';
 
 export type SkeletalNpcActivity =
   | 'idle'
@@ -28,24 +31,67 @@ export interface PlazaDestination {
   x: number;
   z: number;
   quip: string;
+  targetZone?: WorldZone;
 }
 
 export const SKELETAL_PLAZA_DESTINATIONS: readonly PlazaDestination[] = [
   { label: 'Central Fountain', x: 5.5, z: 4.5, quip: 'Watching the Mahigo Fountain!' },
   { label: 'Central Fountain West', x: -5.5, z: -2.5, quip: 'Cool fountain breeze!' },
   { label: 'Flight Terminal Entrance', x: 0, z: -6.2, quip: 'Checking international flights!' },
-  { label: 'Mahigo Home Doorway', x: -18, z: -9.8, quip: 'Heading to Mahigo Home!' },
-  { label: 'Tilottoma Entrance', x: 0, z: -21.8, quip: 'Visiting Tilottoma Plaza!' },
-  { label: 'Capsule Hotel Entrance', x: 18, z: -11.2, quip: 'Passing NPC Apartments!' },
-  { label: 'Shwapno Mart Entrance', x: -14.2, z: 10, quip: 'Checking snack deals!' },
-  { label: 'Artisan Shop Entrance', x: 14.2, z: 10, quip: 'Checking out new outfits!' },
-  { label: 'KFC Entrance', x: -14, z: 17.5, quip: 'Heading toward the KFC door!' },
-  { label: 'Café Amazon Entrance', x: 0, z: 22.0, quip: 'Love this iced matcha vibe!' },
-  { label: 'Muji Entrance', x: 14, z: 17.5, quip: 'Checking out Muji notebooks!' },
-  { label: 'Star Cineplex Entrance', x: 29, z: 32.5, quip: 'Seeing what movie is playing!' },
-  { label: 'Bangabazar Market', x: -36, z: 47.0, quip: 'Browsing Bangabazar stalls!' },
+  { label: 'Mahigo Home Doorway', x: -18, z: -9.8, quip: 'Heading to Mahigo Home!', targetZone: 'home' },
+  { label: 'Tilottoma Entrance', x: 0, z: -21.8, quip: 'Visiting Tilottoma Plaza!', targetZone: 'tilottoma' },
+  { label: 'Capsule Hotel Entrance', x: 18, z: -11.2, quip: 'Passing NPC Apartments!', targetZone: 'apartment_2a' },
+  { label: 'Shwapno Mart Entrance', x: -14.2, z: 10, quip: 'Checking snack deals!', targetZone: 'shwapno' },
+  { label: 'Artisan Shop Entrance', x: 14.2, z: 10, quip: 'Checking out new outfits!', targetZone: 'artisan' },
+  { label: 'KFC Entrance', x: -14, z: 17.5, quip: 'Heading toward the KFC door!', targetZone: 'kfc' },
+  { label: 'Café Amazon Entrance', x: 0, z: 22.0, quip: 'Love this iced matcha vibe!', targetZone: 'cafe_amazon' },
+  { label: 'Muji Entrance', x: 14, z: 17.5, quip: 'Checking out Muji notebooks!', targetZone: 'muji' },
+  { label: 'Star Cineplex Entrance', x: 29, z: 32.5, quip: 'Seeing what movie is playing!', targetZone: 'cinema' },
+  { label: 'Bangabazar Market', x: -36, z: 47.0, quip: 'Browsing Bangabazar stalls!', targetZone: 'bengali_store' },
+  { label: 'Hospital Entrance', x: 28, z: -25.0, quip: 'Checking in at Mahigo Hospital!', targetZone: 'hospital' },
+  { label: 'School Entrance', x: -28, z: -25.0, quip: 'Visiting Mahigo Academy!', targetZone: 'school' },
+  { label: 'Photo Studio Entrance', x: -25, z: 35.0, quip: 'Heading into the Photo Studio!', targetZone: 'photo_booth' },
   { label: 'Promenade South', x: 0, z: 14.0, quip: 'Strolling down the avenue!' },
 ];
+
+export function getBuildingDoorForZone(zone: WorldZone): { x: number; z: number } {
+  const b = BUILDINGS.find((item) => item.zone === zone);
+  if (b) return { x: b.doorX, z: b.doorZ };
+  return { x: 0, z: 14 };
+}
+
+export function getInteriorDestinations(zone: WorldZone): PlazaDestination[] {
+  const isHome = isHomeLikeZone(zone);
+  const zName = BUILDING_ZONE_OPTIONS.find((b) => b.zone === zone)?.label ?? zone;
+  return [
+    { label: `${zName} Center`, x: 0, z: -0.2, quip: `Hanging out inside ${zName}!` },
+    {
+      label: `${zName} Seating`,
+      x: -3.0,
+      z: -2.0,
+      quip: isHome ? 'Relaxing in the cozy room! 🛋️' : 'Checking out the displays! ✨',
+    },
+    {
+      label: `${zName} Lounge`,
+      x: 3.0,
+      z: -2.0,
+      quip: 'Love the vibe in here! 🎵',
+    },
+    {
+      label: `${zName} Back Area`,
+      x: 0,
+      z: -4.0,
+      quip: isHome ? 'Enjoying the private residence! 🏠' : 'Browsing around the back! 👀',
+    },
+    {
+      label: 'Exit Door Outside',
+      x: 0,
+      z: 5.2,
+      quip: 'Heading toward the exit door! 🚪',
+      targetZone: 'plaza',
+    },
+  ];
+}
 
 export interface Waypoint2D {
   x: number;
@@ -748,6 +794,10 @@ export function stepSkeletalMiiAgent(
     return { res, step };
   };
 
+  const playerActiveZone: WorldZone =
+    ctx.playerZone ?? (ctx.playerInPlaza ? 'plaza' : agent.zone);
+  const sameZoneAsPlayer = (agent.zone ?? 'plaza') === playerActiveZone;
+
   // Player currently has the [E] command/pose modal open on this Mii: stand still & face player!
   if (ctx.isInteractingWithPlayer) {
     agent.speed = 0;
@@ -763,7 +813,7 @@ export function stepSkeletalMiiAgent(
     ) {
       agent.activity = 'wave';
     }
-    if (ctx.playerInPlaza && explicitPose !== 'tpose') {
+    if (sameZoneAsPlayer && explicitPose !== 'tpose') {
       const lookYaw = Math.atan2(ctx.playerX - agent.x, ctx.playerZ - agent.z);
       agent.yaw = turnToward(agent.yaw, lookYaw, dt, 7.5);
     }
@@ -775,7 +825,7 @@ export function stepSkeletalMiiAgent(
     agent.activity = explicitPose;
     agent.speed = 0;
     nudgeApartIfCrowded();
-    const distToPlayer = ctx.playerInPlaza
+    const distToPlayer = sameZoneAsPlayer
       ? Math.hypot(ctx.playerX - agent.x, ctx.playerZ - agent.z)
       : 999;
     if (distToPlayer < 5.5 && explicitPose !== 'tpose') {
@@ -790,7 +840,7 @@ export function stepSkeletalMiiAgent(
     agent.activity = mode;
     agent.speed = 0;
     nudgeApartIfCrowded();
-    const distToPlayer = ctx.playerInPlaza
+    const distToPlayer = sameZoneAsPlayer
       ? Math.hypot(ctx.playerX - agent.x, ctx.playerZ - agent.z)
       : 999;
     if (distToPlayer < 5.5) {
@@ -803,10 +853,26 @@ export function stepSkeletalMiiAgent(
   // Follow Player mode with multi-NPC formation spacing & A* obstacle-detour pathfinding
   if (mode === 'follow') {
     agent.activity = explicitPose !== 'auto' ? explicitPose : 'follow_player';
-    if (!ctx.playerInPlaza) {
-      agent.speed = 0;
-      nudgeApartIfCrowded();
-      return;
+
+    // If player entered a building or walked back outside, follower transitions seamlessly!
+    if (playerActiveZone !== agent.zone) {
+      if (playerActiveZone !== 'plaza') {
+        agent.zone = playerActiveZone;
+        agent.x = 0.4 + (ctx.followIndex ?? 0) * 0.35;
+        agent.z = 4.8;
+        agent.yaw = Math.PI;
+        agent.waypoints = [];
+        agent.bubbleText = 'Following you inside! 🚪';
+        agent.bubbleTimer = 2.5;
+      } else {
+        agent.zone = 'plaza';
+        agent.x = ctx.playerX + 0.8 + (ctx.followIndex ?? 0) * 0.4;
+        agent.z = ctx.playerZ + 0.8;
+        agent.yaw = 0;
+        agent.waypoints = [];
+        agent.bubbleText = 'Following you outside! 🏙️';
+        agent.bubbleTimer = 2.5;
+      }
     }
 
     const followCount = Math.max(1, ctx.followCount ?? 1);
@@ -878,7 +944,7 @@ export function stepSkeletalMiiAgent(
   if (mode === 'stay' || !spec.wanderEnabled) {
     agent.speed = 0;
     nudgeApartIfCrowded();
-    const distToPlayer = ctx.playerInPlaza
+    const distToPlayer = sameZoneAsPlayer
       ? Math.hypot(ctx.playerX - agent.x, ctx.playerZ - agent.z)
       : 999;
     if (distToPlayer < 4.5) {
@@ -904,10 +970,10 @@ export function stepSkeletalMiiAgent(
     return;
   }
 
-  // Auto / Wander mode: pause attentively whenever player comes up close so player can press [E]
-  // to change pose / dance without the Mii walking away!
+  // Auto / Wander mode: pause attentively whenever player comes up close in the same room/zone
+  // so player can press [E] to change pose / dance without the Mii walking away!
   const isWalkingState = agent.activity === 'walk' || agent.activity === 'visit_landmark';
-  if (ctx.playerInPlaza) {
+  if (sameZoneAsPlayer) {
     const pdx = ctx.playerX - agent.x;
     const pdz = ctx.playerZ - agent.z;
     const pDist = Math.hypot(pdx, pdz);
@@ -925,7 +991,6 @@ export function stepSkeletalMiiAgent(
           agent.greetCooldown = 12;
         }
       }
-      // Keep attentive timer refreshed so Mii never bolts mid-approach
       agent.activityTimer = Math.max(agent.activityTimer, 1.5);
       return;
     }
@@ -935,6 +1000,56 @@ export function stepSkeletalMiiAgent(
     const dx = agent.targetX - agent.x;
     const dz = agent.targetZ - agent.z;
     const dist = Math.hypot(dx, dz);
+
+    // Doorway transition: Plaza -> Building Interior
+    if (dist < 1.4 && agent.zone === 'plaza' && agent.targetZone && agent.targetZone !== 'plaza') {
+      agent.speed = 0;
+      agent.zone = agent.targetZone;
+      agent.x = 0;
+      agent.z = 4.8;
+      agent.yaw = Math.PI;
+      agent.waypoints = [];
+      agent.targetZone = undefined;
+      const interiorDest = pickNextPlazaDestination(agent, rand);
+      agent.targetX = interiorDest.x;
+      agent.targetZ = interiorDest.z;
+      agent.targetLabel = interiorDest.label;
+      agent.targetZone = interiorDest.targetZone;
+      agent.activity = 'visit_landmark';
+      agent.activityTimer = 18.0 + rand() * 12.0;
+      const bName = BUILDING_ZONE_OPTIONS.find((b) => b.zone === agent.zone)?.label ?? agent.zone;
+      agent.bubbleText = `Exploring inside ${bName}! ✨`;
+      agent.bubbleTimer = 3.5;
+      agent.stuckCounter = 0;
+      return;
+    }
+
+    // Doorway transition: Building Interior -> Plaza Outside
+    if (
+      dist < 1.4 &&
+      agent.zone !== 'plaza' &&
+      (agent.targetZone === 'plaza' || agent.targetLabel.includes('Exit Door'))
+    ) {
+      agent.speed = 0;
+      const exteriorDoor = getBuildingDoorForZone(agent.zone);
+      agent.zone = 'plaza';
+      agent.x = exteriorDoor.x;
+      agent.z = exteriorDoor.z;
+      agent.yaw = 0;
+      agent.waypoints = [];
+      agent.targetZone = undefined;
+      const nextDest = pickNextPlazaDestination(agent, rand);
+      agent.targetX = nextDest.x;
+      agent.targetZ = nextDest.z;
+      agent.targetLabel = nextDest.label;
+      agent.targetZone = nextDest.targetZone;
+      agent.activity = 'walk';
+      agent.activityTimer = 12.0 + rand() * 6.0;
+      agent.bubbleText = 'Back outside in Mahigo Plaza! 🏙️';
+      agent.bubbleTimer = 3.2;
+      agent.stuckCounter = 0;
+      return;
+    }
 
     if (dist < 1.1) {
       agent.speed = 0;
@@ -962,7 +1077,6 @@ export function stepSkeletalMiiAgent(
 
     if (pathRes.blockedAll || pathRes.moved < step * 0.14) {
       agent.stuckCounter += 1;
-      // Clear cached waypoints once mid-stuck to force a fresh A* detour before changing destination
       if (agent.stuckCounter === 5) {
         agent.waypoints = [];
         agent.replanCooldown = 0;
@@ -972,6 +1086,7 @@ export function stepSkeletalMiiAgent(
         agent.targetX = alt.x;
         agent.targetZ = alt.z;
         agent.targetLabel = alt.label;
+        agent.targetZone = alt.targetZone;
         agent.waypoints = [];
         agent.stuckCounter = 0;
         agent.detourSide = (agent.detourSide * -1) as 1 | -1;
@@ -1003,7 +1118,7 @@ export function stepSkeletalMiiAgent(
   nudgeApartIfCrowded();
   agent.activityTimer -= dt;
 
-  if (ctx.playerInPlaza && (agent.activity === 'wave' || agent.activity === 'idle')) {
+  if (sameZoneAsPlayer && (agent.activity === 'wave' || agent.activity === 'idle')) {
     const pdx = ctx.playerX - agent.x;
     const pdz = ctx.playerZ - agent.z;
     if (Math.hypot(pdx, pdz) < 5.2) {
@@ -1016,6 +1131,7 @@ export function stepSkeletalMiiAgent(
     agent.targetX = nextDest.x;
     agent.targetZ = nextDest.z;
     agent.targetLabel = nextDest.label;
+    agent.targetZone = nextDest.targetZone;
     agent.waypoints = [];
     agent.activity = nextDest.label === 'Open Promenade' ? 'walk' : 'visit_landmark';
     agent.activityTimer = 9.0 + rand() * 5.0;

@@ -129,6 +129,7 @@ export interface WorldNpcActor {
 export interface BuiltWorldResult {
   plazaGroup: THREE.Group;
   interiorGroup: THREE.Group;
+  skeletalGroup: THREE.Group;
   waterMaterial: THREE.ShaderMaterial;
   coins: AzureCoinPickup[];
   npcs: WorldNpcActor[];
@@ -143,13 +144,14 @@ export interface BuiltWorldResult {
     elapsed: number,
     dt: number,
     nightFactor?: number,
-    playerCtx?: { x: number; z: number; inPlaza: boolean; interactingSkeletalMiiId?: string | null },
+    playerCtx?: { x: number; z: number; inPlaza: boolean; zone?: WorldZone; interactingSkeletalMiiId?: string | null },
   ) => void;
   getSwingSeatTransform: (index?: number) => { x: number; y: number; z: number; angle: number };
   getDynamicObjectColliders: (zone?: WorldZone) => CircleCollider[];
-  getSkeletalNpcs: () => Array<{
+  getSkeletalNpcs: (filterZone?: WorldZone) => Array<{
     id: string;
     name: string;
+    zone?: WorldZone;
     x: number;
     z: number;
     yaw: number;
@@ -1518,6 +1520,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
   const plazaGroup = new THREE.Group();
   const interiorGroup = new THREE.Group();
   interiorGroup.visible = false;
+  const skeletalGroup = new THREE.Group();
 
   // 1. Plaza ground & extended natural rolling lawn/horizon
   const plazaTex = createPlazaTileTexture(renderer);
@@ -3556,6 +3559,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
   let lastAppliedVisualKey = 'default|default|Bangladesh';
   let activePackTextures: PackTextureSet | null = null;
   const materialBackupMap = new WeakMap<THREE.Mesh, WorldMaterialBackup>();
+  let currentZone: WorldZone = 'plaza';
   const skeletalActors = new Map<
     string,
     {
@@ -4707,6 +4711,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
   return {
     plazaGroup,
     interiorGroup,
+    skeletalGroup,
     waterMaterial,
     coins,
     npcs,
@@ -4714,6 +4719,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
     tvScreenMaterial,
     roomLampLight,
     setInteriorZone: (zone: WorldZone) => {
+      currentZone = zone;
       if (zone === 'plaza') {
         plazaGroup.visible = true;
         interiorGroup.visible = false;
@@ -4728,6 +4734,9 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
           );
         }
         interiorGroup.visible = true;
+      }
+      for (const entry of skeletalActors.values()) {
+        entry.wrapper.visible = entry.agent.zone === currentZone;
       }
     },
     toggleRoomLamp: () => {
@@ -4872,69 +4881,97 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
       elapsed: number,
       dt: number,
       nightFactor = 0,
-      playerCtx?: { x: number; z: number; inPlaza: boolean; interactingSkeletalMiiId?: string | null },
+      playerCtx?: {
+        x: number;
+        z: number;
+        inPlaza: boolean;
+        zone?: WorldZone;
+        interactingSkeletalMiiId?: string | null;
+      },
     ) => {
       const inPlaza = plazaGroup.visible;
       // Update live MyLife TV billboard & home TV shaders / Canvas2D textures only when visible
       if (inPlaza) {
         for (const ctrl of billboardControllers) ctrl.update(elapsed, nightFactor);
-        const skeletalList = Array.from(skeletalActors.values());
-        const followerIds = skeletalList
-          .filter((e) => e.spec.behaviorMode === 'follow')
-          .map((e) => e.spec.id)
-          .sort();
+      } else {
+        homeTvController.update(elapsed, nightFactor);
+      }
 
-        for (const entry of skeletalList) {
-          const peers = skeletalList
-            .filter((other) => other.spec.id !== entry.spec.id)
-            .map((other) => ({
-              id: other.spec.id,
-              x: other.agent.x,
-              z: other.agent.z,
-              radius: Math.max(0.58, 0.68 * other.spec.scale),
-            }));
-          const dynamicObstacles: CircleCollider[] = peers.map((p) => ({
-            x: p.x,
-            z: p.z,
-            radius: p.radius,
+      // Step and animate Rigged GLB NPCs across plaza and building interiors
+      const playerActiveZone: WorldZone =
+        playerCtx?.zone ?? (playerCtx?.inPlaza ? 'plaza' : currentZone);
+      const isPlayerInPlaza = playerActiveZone === 'plaza';
+      const skeletalList = Array.from(skeletalActors.values());
+      const followerIds = skeletalList
+        .filter((e) => e.spec.behaviorMode === 'follow')
+        .map((e) => e.spec.id)
+        .sort();
+
+      for (const entry of skeletalList) {
+        const isVisibleInCurrentZone = entry.agent.zone === currentZone;
+        entry.wrapper.visible = isVisibleInCurrentZone;
+
+        const sameZonePeers = skeletalList
+          .filter(
+            (other) => other.spec.id !== entry.spec.id && other.agent.zone === entry.agent.zone,
+          )
+          .map((other) => ({
+            id: other.spec.id,
+            x: other.agent.x,
+            z: other.agent.z,
+            radius: Math.max(0.58, 0.68 * other.spec.scale),
           }));
-          if (vehiclesVisible) {
-            for (const v of ringVehicles) {
-              dynamicObstacles.push({ x: v.x, z: v.z, radius: v.radius });
-            }
+        const dynamicObstacles: CircleCollider[] = sameZonePeers.map((p) => ({
+          x: p.x,
+          z: p.z,
+          radius: p.radius,
+        }));
+        if (entry.agent.zone === 'plaza' && vehiclesVisible) {
+          for (const v of ringVehicles) {
+            dynamicObstacles.push({ x: v.x, z: v.z, radius: v.radius });
           }
-          const followIndex = followerIds.indexOf(entry.spec.id);
-          const isInteractingWithPlayer =
-            Boolean(playerCtx?.interactingSkeletalMiiId) &&
-            playerCtx?.interactingSkeletalMiiId === entry.spec.id;
+        }
+        if (entry.agent.zone !== 'plaza') {
+          for (const inc of interiorNpcColliders) {
+            dynamicObstacles.push(inc);
+          }
+        }
+        const followIndex = followerIds.indexOf(entry.spec.id);
+        const isInteractingWithPlayer =
+          Boolean(playerCtx?.interactingSkeletalMiiId) &&
+          playerCtx?.interactingSkeletalMiiId === entry.spec.id &&
+          entry.agent.zone === playerActiveZone;
 
-          stepSkeletalMiiAgent(entry.agent, entry.spec, {
-            dt,
-            elapsed,
-            playerX: playerCtx?.x ?? 0,
-            playerZ: playerCtx?.z ?? 14,
-            playerInPlaza: Boolean(playerCtx?.inPlaza),
-            isInteractingWithPlayer,
-            isNight: nightFactor > 0.4,
-            peers,
-            followIndex: followIndex >= 0 ? followIndex : 0,
-            followCount: followerIds.length,
-            resolveMove: (x, z, dx, dz, radius) => {
-              // Avoid shoving stationary/greeting/interacting NPCs backward when player walks up for [E];
-              // only steer around player while NPC itself is actively stepping forward.
-              const shouldAvoidPlayer =
-                Boolean(playerCtx?.inPlaza) &&
-                !isInteractingWithPlayer &&
-                (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) &&
-                Math.hypot(x - (playerCtx?.x ?? 0), z - (playerCtx?.z ?? 14)) >= radius + 0.55;
-              const obs = shouldAvoidPlayer
-                ? [...dynamicObstacles, { x: playerCtx!.x, z: playerCtx!.z, radius: 0.5 }]
-                : dynamicObstacles;
-              return resolveMovement(x, z, dx, dz, 'plaza', radius, obs);
-            },
-          });
-          entry.wrapper.position.set(entry.agent.x, entry.agent.y, entry.agent.z);
-          entry.wrapper.rotation.y = entry.agent.yaw;
+        stepSkeletalMiiAgent(entry.agent, entry.spec, {
+          dt,
+          elapsed,
+          playerX: playerCtx?.x ?? 0,
+          playerZ: playerCtx?.z ?? 14,
+          playerInPlaza: isPlayerInPlaza,
+          playerZone: playerActiveZone,
+          isInteractingWithPlayer,
+          isNight: nightFactor > 0.4,
+          peers: sameZonePeers,
+          followIndex: followIndex >= 0 ? followIndex : 0,
+          followCount: followerIds.length,
+          resolveMove: (x, z, dx, dz, radius) => {
+            const sameZone = entry.agent.zone === playerActiveZone;
+            const shouldAvoidPlayer =
+              sameZone &&
+              !isInteractingWithPlayer &&
+              (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) &&
+              Math.hypot(x - (playerCtx?.x ?? 0), z - (playerCtx?.z ?? 14)) >= radius + 0.55;
+            const obs = shouldAvoidPlayer
+              ? [...dynamicObstacles, { x: playerCtx!.x, z: playerCtx!.z, radius: 0.5 }]
+              : dynamicObstacles;
+            return resolveMovement(x, z, dx, dz, entry.agent.zone, radius, obs);
+          },
+        });
+        entry.wrapper.position.set(entry.agent.x, entry.agent.y, entry.agent.z);
+        entry.wrapper.rotation.y = entry.agent.yaw;
+        entry.wrapper.visible = entry.agent.zone === currentZone;
+
+        if (entry.wrapper.visible) {
           entry.handle.update(dt, {
             elapsed,
             activity: entry.agent.activity,
@@ -4960,7 +4997,8 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
               bc.height = 148;
               const bctx = bc.getContext('2d')!;
               bctx.clearRect(0, 0, 512, 148);
-              bctx.fillStyle = nightFactor > 0.4 ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+              bctx.fillStyle =
+                nightFactor > 0.4 ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
               bctx.strokeStyle = '#10b981';
               bctx.lineWidth = 6;
               bctx.beginPath();
@@ -4992,8 +5030,6 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             }
           }
         }
-      } else {
-        homeTvController.update(elapsed, nightFactor);
       }
 
       if (inPlaza) {
@@ -5341,30 +5377,41 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
       return { x: pos.x, y: pos.y, z: pos.z, angle: pivot.rotation.x };
     },
     getDynamicObjectColliders: (zone: WorldZone = 'plaza') => {
-      if (zone !== 'plaza') return interiorNpcColliders;
-      const list: CircleCollider[] = vehiclesVisible
-        ? ringVehicles.map((v) => ({ x: v.x, z: v.z, radius: v.radius }))
-        : [];
+      const list: CircleCollider[] = [];
+      if (zone === 'plaza') {
+        if (vehiclesVisible) {
+          for (const v of ringVehicles) {
+            list.push({ x: v.x, z: v.z, radius: v.radius });
+          }
+        }
+      } else {
+        list.push(...interiorNpcColliders);
+      }
       for (const entry of skeletalActors.values()) {
-        list.push({
-          x: entry.agent.x,
-          z: entry.agent.z,
-          radius: Math.max(0.55, 0.68 * entry.spec.scale),
-        });
+        if (entry.agent.zone === zone) {
+          list.push({
+            x: entry.agent.x,
+            z: entry.agent.z,
+            radius: Math.max(0.55, 0.68 * entry.spec.scale),
+          });
+        }
       }
       return list;
     },
-    getSkeletalNpcs: () =>
-      Array.from(skeletalActors.values()).map((entry) => ({
-        id: entry.spec.id,
-        name: entry.spec.name,
-        x: entry.agent.x,
-        z: entry.agent.z,
-        yaw: entry.agent.yaw,
-        activity: entry.agent.activity,
-        activeModeLabel: entry.handle.activeModeLabel,
-        mappedRoles: entry.handle.mappedRoles,
-      })),
+    getSkeletalNpcs: (filterZone?: WorldZone) =>
+      Array.from(skeletalActors.values())
+        .filter((entry) => !filterZone || entry.agent.zone === filterZone)
+        .map((entry) => ({
+          id: entry.spec.id,
+          name: entry.spec.name,
+          zone: entry.agent.zone,
+          x: entry.agent.x,
+          z: entry.agent.z,
+          yaw: entry.agent.yaw,
+          activity: entry.agent.activity,
+          activeModeLabel: entry.handle.activeModeLabel,
+          mappedRoles: entry.handle.mappedRoles,
+        })),
     getVehicles: () =>
       vehiclesVisible
         ? ringVehicles.map((v) => ({
@@ -5702,7 +5749,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
       for (const [id, entry] of skeletalActors.entries()) {
         if (!desiredIds.has(id)) {
           skeletalLoadSeqById.set(id, (skeletalLoadSeqById.get(id) ?? 0) + 1);
-          plazaGroup.remove(entry.wrapper);
+          skeletalGroup.remove(entry.wrapper);
           entry.handle.dispose();
           disposeObject3D(entry.wrapper);
           skeletalActors.delete(id);
@@ -5715,7 +5762,23 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
         const existing = skeletalActors.get(spec.id);
         const showBones = Boolean(spec.showSkeletonHelper && spec.skeletonHelperExplicit);
         if (existing && existing.sig === sig) {
+          const zoneChanged = Boolean(spec.zone && spec.zone !== existing.agent.zone);
           existing.spec = spec;
+          if (zoneChanged) {
+            existing.agent.zone = spec.zone!;
+            if (spec.zone === 'plaza') {
+              existing.agent.x = 0;
+              existing.agent.z = 10;
+              existing.agent.yaw = 0;
+            } else {
+              existing.agent.x = 0;
+              existing.agent.z = 5.0;
+              existing.agent.yaw = Math.PI;
+            }
+            existing.wrapper.position.set(existing.agent.x, 0, existing.agent.z);
+            existing.wrapper.rotation.y = existing.agent.yaw;
+            existing.wrapper.visible = existing.agent.zone === currentZone;
+          }
           // Teleport only if user explicitly dragged placement X/Z sliders in Developer Tools
           if (posSig !== existing.lastPosSig) {
             existing.lastPosSig = posSig;
@@ -5730,7 +5793,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
           return;
         }
         if (existing) {
-          plazaGroup.remove(existing.wrapper);
+          skeletalGroup.remove(existing.wrapper);
           existing.handle.dispose();
           disposeObject3D(existing.wrapper);
           skeletalActors.delete(spec.id);
@@ -5753,21 +5816,22 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
               showSkeletonHelper: showBones,
             });
             const agent = createSkeletalMiiAgentState(spec);
-            // If another Rigged NPC already occupies this spawn spot, push cleanly aside so they start spaced out
-            const existingPeers: CircleCollider[] = Array.from(skeletalActors.values()).map(
-              (other) => ({
+            const targetSpawnZone = agent.zone;
+            // If another Rigged NPC already occupies this spawn spot in this zone, push cleanly aside
+            const existingPeers: CircleCollider[] = Array.from(skeletalActors.values())
+              .filter((other) => other.agent.zone === targetSpawnZone)
+              .map((other) => ({
                 x: other.agent.x,
                 z: other.agent.z,
                 radius: Math.max(0.65, 0.72 * other.spec.scale),
-              }),
-            );
+              }));
             if (existingPeers.length > 0) {
               const sep = resolveMovement(
                 agent.x,
                 agent.z,
                 0,
                 0,
-                'plaza',
+                targetSpawnZone,
                 Math.max(0.58, 0.68 * spec.scale),
                 existingPeers,
               );
@@ -5778,6 +5842,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             wrapper.add(handle.group);
             wrapper.position.set(agent.x, 0, agent.z);
             wrapper.rotation.y = agent.yaw;
+            wrapper.visible = agent.zone === currentZone;
 
             // Floating nametag sprite
             const c = document.createElement('canvas');
@@ -5812,7 +5877,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             tag.position.set(0, 2.25 * spec.scale, 0);
             wrapper.add(tag);
 
-            plazaGroup.add(wrapper);
+            skeletalGroup.add(wrapper);
             skeletalActors.set(spec.id, {
               spec,
               sig,
@@ -5843,6 +5908,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
       for (const r of interiorNpcRigs) r.dispose();
       disposeObject3D(plazaGroup);
       disposeObject3D(interiorGroup);
+      disposeObject3D(skeletalGroup);
     },
   };
 }

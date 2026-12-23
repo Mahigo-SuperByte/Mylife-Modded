@@ -342,6 +342,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = (props) => {
     const world = buildMahigoWorld(renderer);
     scene.add(world.plazaGroup);
     scene.add(world.interiorGroup);
+    scene.add(world.skeletalGroup);
     syncCustomNpcsRef.current = (items: NpcDefinition[]) => {
       world.syncCustomNpcs(items);
     };
@@ -1315,6 +1316,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = (props) => {
         x: sim.x,
         z: sim.z,
         inPlaza: zone === 'plaza' && screenState === 'playing',
+        zone,
         interactingSkeletalMiiId: propsRef.current.interactingSkeletalMiiId ?? null,
       });
 

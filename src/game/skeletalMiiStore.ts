@@ -1,4 +1,5 @@
 import { readZipArchive, writeZipArchive, type ZipInputFile } from './mljArchive';
+import type { WorldZone } from './types';
 
 export const SKELETAL_MII_DB_NAME = 'mahigo_skeletal_mii_glb_v1';
 export const SKELETAL_MII_STORE_NAME = 'glb_blobs';
@@ -55,6 +56,50 @@ export const SKELETAL_MII_POSES: ReadonlyArray<{
   { id: 'tpose', label: 'T-Pose (Rig)', emoji: '✝️' },
 ];
 
+export const BUILDING_ZONE_OPTIONS: ReadonlyArray<{
+  zone: WorldZone;
+  label: string;
+  emoji: string;
+  isHomeLike?: boolean;
+}> = [
+  { zone: 'plaza', label: 'Mahigo Plaza (Outdoor)', emoji: '🏙️' },
+  { zone: 'home', label: 'Mahigo Home', emoji: '🏠', isHomeLike: true },
+  { zone: 'apartment_2a', label: 'NPC Apartments (Suite 2A)', emoji: '🏢', isHomeLike: true },
+  { zone: 'shwapno', label: 'Shwapno Food Mart', emoji: '🛒' },
+  { zone: 'artisan', label: 'Artisan Dress Shop', emoji: '👗' },
+  { zone: 'tilottoma', label: 'Tilottoma Sanitary', emoji: '🚿' },
+  { zone: 'kfc', label: 'KFC Diner', emoji: '🍗' },
+  { zone: 'muji', label: 'Muji Minimal Store', emoji: '📓' },
+  { zone: 'bigc', label: 'BigC Superstore', emoji: '🏬' },
+  { zone: 'krungsri', label: 'Krungsri Lounge', emoji: '🏦' },
+  { zone: 'cafe_amazon', label: 'Café Amazon', emoji: '☕' },
+  { zone: 'hospital', label: 'Mahigo Hospital', emoji: '🏥' },
+  { zone: 'mosque', label: 'Baitul Noor Mosque', emoji: '🕌' },
+  { zone: 'mandir', label: 'Mandir Sanctuary', emoji: '🛕' },
+  { zone: 'shinto', label: 'Aozora Shinto Temple', emoji: '⛩️' },
+  { zone: 'church', label: 'St. Thomas Church', emoji: '⛪' },
+  { zone: 'bengali_store', label: 'Bengali Street Store', emoji: '🏪' },
+  { zone: 'fuchkawala', label: 'Dhaka Fuchkawala', emoji: '🥘' },
+  { zone: 'chai_stall', label: 'Tong Dokan Chai', emoji: '☕' },
+  { zone: 'book_bazaar', label: 'Banglabazar Books', emoji: '📚' },
+  { zone: 'mishti_ghar', label: 'Mishti Ghar Sweets', emoji: '🍬' },
+  { zone: 'bakery', label: 'Morning Bakery', emoji: '🥖' },
+  { zone: 'cinema', label: 'Star Cineplex Theater', emoji: '🎬' },
+  { zone: 'mylife_tv', label: 'MyLife TV Studio', emoji: '📺' },
+  { zone: 'tech_hub', label: 'Mahigo Tech Hub', emoji: '💻' },
+  { zone: 'music_cafe', label: 'Melody Café', emoji: '🎵' },
+  { zone: 'police_station', label: 'Metro Police Station', emoji: '🚓' },
+  { zone: 'school', label: 'Mahigo Academy Classroom', emoji: '🏫' },
+  { zone: 'photo_booth', label: 'Photo Studio Booth', emoji: '📸' },
+  { zone: 'home_maple', label: 'Maple Cottage Home', emoji: '🏡', isHomeLike: true },
+  { zone: 'home_bluebell', label: 'Bluebell Villa Home', emoji: '🏡', isHomeLike: true },
+  { zone: 'home_rose', label: 'Rose Garden Home', emoji: '🏡', isHomeLike: true },
+];
+
+export const ALL_WORLD_ZONES: ReadonlySet<string> = new Set<WorldZone>(
+  BUILDING_ZONE_OPTIONS.map((b) => b.zone),
+);
+
 export interface CustomSkeletalMiiSpec {
   id: string;
   name: string;
@@ -66,6 +111,7 @@ export interface CustomSkeletalMiiSpec {
   z: number;
   yaw: number;
   scale: number;
+  zone?: WorldZone;
   animationName: string;
   animationMode: SkeletalMiiAnimationMode;
   behaviorMode: SkeletalMiiBehaviorMode;
@@ -186,6 +232,7 @@ export function sanitizeSkeletalMiiSpec(
     z: clamp(raw.z, -90, 90, 6),
     yaw: clamp(raw.yaw, -Math.PI * 2, Math.PI * 2, 0),
     scale: clamp(raw.scale, 0.25, 4.0, 1.0),
+    zone: typeof raw.zone === 'string' && ALL_WORLD_ZONES.has(raw.zone) ? (raw.zone as WorldZone) : 'plaza',
     animationName: typeof raw.animationName === 'string' ? raw.animationName.slice(0, 64) : '',
     animationMode,
     behaviorMode,

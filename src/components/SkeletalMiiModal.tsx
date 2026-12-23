@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   Bone,
+  Building2,
+  DoorOpen,
   Eye,
   EyeOff,
   Footprints,
@@ -13,12 +15,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BUILDING_ZONE_OPTIONS,
   SKELETAL_MII_POSES,
   type CustomSkeletalMiiSpec,
   type SkeletalMiiAnimationMode,
   type SkeletalMiiBehaviorMode,
   type SkeletalMiiPoseId,
 } from '../game/skeletalMiiStore';
+import type { WorldZone } from '../game/types';
 import { pickTtsVoiceForNpc, speakMiiText, stopMiiSpeech } from '../services/miiTts';
 import { switchAudio } from '../audio/switchAudio';
 
@@ -104,11 +108,21 @@ export const SkeletalMiiModal: React.FC<SkeletalMiiModalProps> = ({
       >
         <div className="px-5 py-4 bg-slate-950 border-b border-white/10 flex items-center justify-between">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Bone className="w-4 h-4 text-emerald-400" />
               <span className="text-xs font-bold text-emerald-300">{mii.role}</span>
               <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/30 text-[10px] font-semibold text-emerald-200">
                 {mii.hasSkeleton ? `${mii.boneCount} bones` : 'GLB Model'}
+              </span>
+              <span
+                data-testid="skeletal-modal-location-badge"
+                className={`px-2 py-0.5 rounded border text-[10px] font-bold ${
+                  mii.zone && mii.zone !== 'plaza'
+                    ? 'bg-amber-500/25 border-amber-400/40 text-amber-200'
+                    : 'bg-sky-500/25 border-sky-400/40 text-sky-200'
+                }`}
+              >
+                📍 {BUILDING_ZONE_OPTIONS.find((o) => o.value === (mii.zone ?? 'plaza'))?.label ?? 'Mahigo Plaza'}
               </span>
             </div>
             <h2 className="font-display text-lg font-bold text-white mt-0.5">{mii.name}</h2>
@@ -151,6 +165,78 @@ export const SkeletalMiiModal: React.FC<SkeletalMiiModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto mahigo-scroll">
+          {/* Location & Building Travel */}
+          <div className="p-3.5 rounded-xl bg-slate-950/70 border border-white/10 space-y-2.5">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-amber-400" />
+                <span>Go Inside Any Home or Building</span>
+              </h3>
+              {mii.zone && mii.zone !== 'plaza' && (
+                <button
+                  type="button"
+                  data-testid="exit-to-plaza-btn"
+                  onClick={() => {
+                    switchAudio.playUiClick();
+                    onUpdateMii(mii.id, { zone: 'plaza', x: 0, z: 10, yaw: 0 });
+                    const voice = pickTtsVoiceForNpc({
+                      name: mii.name,
+                      country: 'Bangladesh',
+                      role: mii.role,
+                    });
+                    void speakMiiText("I'm heading outside to the Plaza!", voice, setIsSpeaking);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold"
+                >
+                  <DoorOpen className="w-3.5 h-3.5" />
+                  <span>Exit to Plaza Outside 🚪</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-slate-400">
+                Send {mii.name} to explore, visit, or live in:
+              </label>
+              <select
+                data-testid="modal-zone-select"
+                value={mii.zone ?? 'plaza'}
+                onChange={(e) => {
+                  const nextZone = e.target.value as WorldZone;
+                  switchAudio.playUiClick();
+                  const isNextPlaza = nextZone === 'plaza';
+                  onUpdateMii(mii.id, {
+                    zone: nextZone,
+                    x: isNextPlaza ? 0 : 0,
+                    z: isNextPlaza ? 10 : 5.0,
+                    yaw: isNextPlaza ? 0 : Math.PI,
+                  });
+                  const label =
+                    BUILDING_ZONE_OPTIONS.find((o) => o.value === nextZone)?.label ?? nextZone;
+                  const voice = pickTtsVoiceForNpc({
+                    name: mii.name,
+                    country: 'Bangladesh',
+                    role: mii.role,
+                  });
+                  void speakMiiText(
+                    isNextPlaza
+                      ? "I'm heading outside to the Plaza!"
+                      : `I'm going inside ${label}!`,
+                    voice,
+                    setIsSpeaking,
+                  );
+                }}
+                className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-white/20 text-xs text-white font-medium"
+              >
+                {BUILDING_ZONE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.emoji} {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div>
             <h3 className="text-xs font-bold text-slate-300 mb-2 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-emerald-400" />

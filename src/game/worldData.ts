@@ -4458,7 +4458,7 @@ export function findNearestInteractable(
   droppedItems?: DroppedItemState[],
   liveVehicles?: LiveVehicleRef[],
   extraNpcs?: NpcDefinition[],
-  liveSkeletalNpcs?: Array<{ id: string; name: string; x: number; z: number }>,
+  liveSkeletalNpcs?: Array<{ id: string; name: string; x: number; z: number; zone?: WorldZone }>,
 ): InteractTarget | null {
   // Check dropped items on ground in current zone first
   if (droppedItems && droppedItems.length > 0) {
@@ -4615,6 +4615,7 @@ export function findNearestInteractable(
     if (liveSkeletalNpcs && liveSkeletalNpcs.length > 0) {
       let skeletalCutoff = best ? bestDist : 3.8;
       for (const sk of liveSkeletalNpcs) {
+        if (sk.zone && sk.zone !== 'plaza') continue;
         const d = Math.hypot(x - sk.x, z - sk.z);
         if (d < skeletalCutoff) {
           skeletalCutoff = d;
@@ -4733,6 +4734,26 @@ export function findNearestInteractable(
         label: `Shop at ${matchingNpc.name}'s Counter`,
       };
     }
+  }
+
+  // Inside a building or home: interact with any Rigged GLB NPCs currently inside with the player!
+  if (liveSkeletalNpcs && liveSkeletalNpcs.length > 0) {
+    let bestDist = 3.8;
+    let bestSkeletal: InteractTarget | null = null;
+    for (const sk of liveSkeletalNpcs) {
+      if (sk.zone && sk.zone !== zone) continue;
+      const d = Math.hypot(x - sk.x, z - sk.z);
+      if (d < bestDist) {
+        bestDist = d;
+        bestSkeletal = {
+          type: 'talk_skeletal_mii',
+          skeletalId: sk.id,
+          name: sk.name,
+          label: `Hang Out / Command ${sk.name}`,
+        };
+      }
+    }
+    if (bestSkeletal) return bestSkeletal;
   }
 
   return null;
