@@ -1314,7 +1314,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = (props) => {
       world.globeGroup.rotation.y = elapsed * 0.45;
       world.animateWorld(elapsed, dt, currentNightFactor, {
         x: sim.x,
+        y: sim.y,
         z: sim.z,
+        isFlying: sim.flight.isFlying,
         inPlaza: zone === 'plaza' && screenState === 'playing',
         zone,
         interactingSkeletalMiiId: propsRef.current.interactingSkeletalMiiId ?? null,
@@ -1498,14 +1500,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = (props) => {
 
         if (!sim.playgroundRide && !sim.vehicleRide) {
           const dynamicCircles =
-            zone === 'plaza'
-              ? [
-                  ...world.npcs
-                    .filter((n) => !n.insideApartment)
-                    .map((n) => ({ x: n.x, z: n.z, radius: n.isKid ? 0.38 : 0.48 })),
-                  ...world.getDynamicObjectColliders('plaza'),
-                ]
-              : world.getDynamicObjectColliders(zone);
+            sim.flight.isFlying && sim.y > 1.2
+              ? []
+              : zone === 'plaza'
+                ? [
+                    ...world.npcs
+                      .filter((n) => !n.insideApartment)
+                      .map((n) => ({ x: n.x, z: n.z, radius: n.isKid ? 0.38 : 0.48 })),
+                    ...world.getDynamicObjectColliders('plaza'),
+                  ]
+                : world.getDynamicObjectColliders(zone);
 
           const shiftHeld = keys.has('ShiftLeft') || keys.has('ShiftRight');
 

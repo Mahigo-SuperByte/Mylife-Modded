@@ -275,6 +275,7 @@ export interface SkeletalMiiActorHandle {
       animationMode?: SkeletalMiiAnimationMode;
       preferredClip?: string;
       explicitPose?: boolean;
+      isFlying?: boolean;
     },
   ) => void;
   dispose: () => void;
@@ -664,6 +665,7 @@ export function createSkeletalMiiActor(
     t: number,
     dt: number,
     moveSpeed: number,
+    isFlying = false,
   ) => {
     const blend = Math.min(1, Math.max(0.22, dt * 12));
     const speedFactor = Math.max(0.75, Math.min(1.6, moveSpeed / 2.2 || 1));
@@ -702,7 +704,22 @@ export function createSkeletalMiiActor(
     let lShinVec: [number, number, number] = [0.04 * llSide, -0.99, 0.02];
     let rShinVec: [number, number, number] = [0.04 * rlSide, -0.99, 0.02];
 
-    if (
+    if (isFlying) {
+      // Graceful flying posture: limbs streamlined, legs trailing back, spine forward
+      const flightWave = Math.sin(t * 3.4) * 0.08;
+      spineRx = 0.24;
+      headRx = -0.22;
+      lArmVec = [0.32 * lSide, -0.68, -0.65 + flightWave];
+      rArmVec = [0.32 * rSide, -0.68, -0.65 - flightWave];
+      lForeVec = hasLeftFore ? [0.26 * lSide, -0.7, -0.68] : lArmVec;
+      rForeVec = hasRightFore ? [0.26 * rSide, -0.7, -0.68] : rArmVec;
+      lLegVec = [0.08 * llSide, -0.85, -0.52];
+      rLegVec = [0.08 * rlSide, -0.85, -0.52];
+      lShinVec = [0.06 * llSide, -0.92, -0.38];
+      rShinVec = [0.06 * rlSide, -0.92, -0.38];
+      hipsBob = Math.sin(t * 3.0) * 0.05;
+      modelTiltX = 0.28;
+    } else if (
       (activity === 'walk' ||
         activity === 'visit_landmark' ||
         activity === 'follow_player') &&
@@ -1022,7 +1039,13 @@ export function createSkeletalMiiActor(
         handle.activeModeLabel = `GLB Clip: ${selectedClip}`;
       } else {
         stopClipToProcedural();
-        driveProceduralPose(activity, opts?.elapsed ?? localElapsed, safeDt, moveSpeed);
+        driveProceduralPose(
+          activity,
+          opts?.elapsed ?? localElapsed,
+          safeDt,
+          moveSpeed,
+          Boolean(opts?.isFlying),
+        );
         handle.activeModeLabel =
           mappedRoles.length > 0 ? `Procedural Bones (${activity})` : `Animated Root (${activity})`;
       }

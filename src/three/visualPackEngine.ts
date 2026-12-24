@@ -537,8 +537,10 @@ export function getGradientForShader(mode: 'toon' | 'comic'): THREE.DataTexture 
 }
 
 export interface WorldMaterialBackup {
+  originalMaterial: THREE.Material;
   toonMat: THREE.MeshToonMaterial;
   originalGradient: THREE.Texture | null;
+  wasStandardOrPhysical?: boolean;
 }
 
 const sharedPbrByToonMat = new WeakMap<THREE.MeshToonMaterial, THREE.MeshStandardMaterial>();
@@ -547,9 +549,9 @@ const sharedLambertByToonMat = new WeakMap<THREE.MeshToonMaterial, THREE.MeshLam
 const sharedWireframeByToonMat = new WeakMap<THREE.MeshToonMaterial, THREE.MeshBasicMaterial>();
 
 /**
- * Switches world MeshToonMaterials between Toon (4-band), Comic (2-band),
- * Standard PBR, Classic Phong, Soft Lambert, and Blueprint Wireframe while
- * preserving material sharing & batching.
+ * Switches world materials (MeshToonMaterial as well as imported GLB MeshStandardMaterial/MeshPhysicalMaterial)
+ * between Toon (4-band), Comic (2-band), Standard PBR, Classic Phong, Soft Lambert, and Blueprint Wireframe
+ * while preserving material sharing & batching.
  */
 export function applyMaterialShaderModeToGroup(
   root: THREE.Object3D,
@@ -578,8 +580,39 @@ export function applyMaterialShaderModeToGroup(
       if ((mat as THREE.MeshToonMaterial).isMeshToonMaterial) {
         const tm = mat as THREE.MeshToonMaterial;
         entry = {
+          originalMaterial: tm,
           toonMat: tm,
           originalGradient: tm.gradientMap ?? null,
+          wasStandardOrPhysical: false,
+        };
+        backupMap.set(mesh, entry);
+      } else if (
+        (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial ||
+        (mat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial ||
+        (mat as THREE.MeshBasicMaterial).isMeshBasicMaterial ||
+        (mat as THREE.MeshPhongMaterial).isMeshPhongMaterial ||
+        (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial
+      ) {
+        const std = mat as THREE.MeshStandardMaterial;
+        const color = std.color ? std.color.clone() : new THREE.Color('#ffffff');
+        const tm = new THREE.MeshToonMaterial({
+          color,
+          map: std.map ?? null,
+          gradientMap: getGradientForShader('toon'),
+          transparent: std.transparent,
+          opacity: std.opacity,
+          side: std.side,
+          emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0),
+          emissiveIntensity: typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 1,
+        });
+        entry = {
+          originalMaterial: mat,
+          toonMat: tm,
+          originalGradient: null,
+          wasStandardOrPhysical: Boolean(
+            (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial ||
+              (mat as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial,
+          ),
         };
         backupMap.set(mesh, entry);
       } else {
@@ -587,37 +620,69 @@ export function applyMaterialShaderModeToGroup(
       }
     }
 
-    if (shader.materialMode === 'pbr') {
-      let pbrMat = sharedPbrByToonMat.get(entry.toonMat);
-      if (!pbrMat) {
-        pbrMat = new THREE.MeshStandardMaterial({
-          color: entry.toonMat.color.clone(),
-          map: entry.toonMat.map,
-          emissive: entry.toonMat.emissive.clone(),
-          emissiveIntensity: entry.toonMat.emissiveIntensity,
-          transparent: entry.toonMat.transparent,
-          opacity: entry.toonMat.opacity,
-          side: entry.toonMat.side,
-          roughness: shader.defaultRoughness,
-          metalness: shader.defaultMetalness,
-          envMapIntensity: shader.envMapIntensity,
-        });
-        sharedPbrByToonMat.set(entry.toonMat, pbrMat);
-        updatedPbrMats.add(pbrMat);
-      } else if (!updatedPbrMats.has(pbrMat)) {
-        updatedPbrMats.add(pbrMat);
-        const mapChanged = pbrMat.map !== entry.toonMat.map;
-        pbrMat.color.copy(entry.toonMat.color);
-        pbrMat.map = entry.toonMat.map;
-        pbrMat.emissive.copy(entry.toonMat.emissive);
-        pbrMat.emissiveIntensity = entry.toonMat.emissiveIntensity;
-        pbrMat.roughness = shader.defaultRoughness;
-        pbrMat.metalness = shader.defaultMetalness;
-        pbrMat.envMapIntensity = shader.envMapIntensity;
-        if (mapChanged) pbrMat.needsUpdate = true;
+    if (shader.id === 'default') {
+      if (entry.wasStandardOrPhysical && entry.originalMaterial !== entry.toonMat) {
+        if (mesh.material !== entry.originalMaterial) {
+          mesh.material = entry.originalMaterial;
+        }
+      } else {
+        if (!updatedToonMats.has(entry.toonMat)) {
+          updatedToonMats.add(entry.toonMat);
+          entry.toonMat.gradientMap = entry.originalGradient ?? targetGrad;
+          entry.toonMat.needsUpdate = true;
+        }
+        if (mesh.material !== entry.toonMat) {
+          mesh.material = entry.toonMat;
+        }
       }
-      if (mesh.material !== pbrMat) {
-        mesh.material = pbrMat;
+      return;
+    }
+
+    if (shader.materialMode === 'pbr') {
+      if (
+        entry.wasStandardOrPhysical &&
+        (entry.originalMaterial as THREE.MeshStandardMaterial).isMeshStandardMaterial
+      ) {
+        const origStd = entry.originalMaterial as THREE.MeshStandardMaterial;
+        origStd.roughness = shader.defaultRoughness;
+        origStd.metalness = shader.defaultMetalness;
+        origStd.envMapIntensity = shader.envMapIntensity;
+        origStd.needsUpdate = true;
+        if (mesh.material !== origStd) {
+          mesh.material = origStd;
+        }
+      } else {
+        let pbrMat = sharedPbrByToonMat.get(entry.toonMat);
+        if (!pbrMat) {
+          pbrMat = new THREE.MeshStandardMaterial({
+            color: entry.toonMat.color.clone(),
+            map: entry.toonMat.map,
+            emissive: entry.toonMat.emissive.clone(),
+            emissiveIntensity: entry.toonMat.emissiveIntensity,
+            transparent: entry.toonMat.transparent,
+            opacity: entry.toonMat.opacity,
+            side: entry.toonMat.side,
+            roughness: shader.defaultRoughness,
+            metalness: shader.defaultMetalness,
+            envMapIntensity: shader.envMapIntensity,
+          });
+          sharedPbrByToonMat.set(entry.toonMat, pbrMat);
+          updatedPbrMats.add(pbrMat);
+        } else if (!updatedPbrMats.has(pbrMat)) {
+          updatedPbrMats.add(pbrMat);
+          const mapChanged = pbrMat.map !== entry.toonMat.map;
+          pbrMat.color.copy(entry.toonMat.color);
+          pbrMat.map = entry.toonMat.map;
+          pbrMat.emissive.copy(entry.toonMat.emissive);
+          pbrMat.emissiveIntensity = entry.toonMat.emissiveIntensity;
+          pbrMat.roughness = shader.defaultRoughness;
+          pbrMat.metalness = shader.defaultMetalness;
+          pbrMat.envMapIntensity = shader.envMapIntensity;
+          if (mapChanged) pbrMat.needsUpdate = true;
+        }
+        if (mesh.material !== pbrMat) {
+          mesh.material = pbrMat;
+        }
       }
     } else if (shader.materialMode === 'phong') {
       let phongMat = sharedPhongByToonMat.get(entry.toonMat);

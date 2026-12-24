@@ -144,7 +144,15 @@ export interface BuiltWorldResult {
     elapsed: number,
     dt: number,
     nightFactor?: number,
-    playerCtx?: { x: number; z: number; inPlaza: boolean; zone?: WorldZone; interactingSkeletalMiiId?: string | null },
+    playerCtx?: {
+      x: number;
+      y?: number;
+      z: number;
+      isFlying?: boolean;
+      inPlaza: boolean;
+      zone?: WorldZone;
+      interactingSkeletalMiiId?: string | null;
+    },
   ) => void;
   getSwingSeatTransform: (index?: number) => { x: number; y: number; z: number; angle: number };
   getDynamicObjectColliders: (zone?: WorldZone) => CircleCollider[];
@@ -4732,6 +4740,11 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             getWorldShaderById(activeShaderId),
             materialBackupMap,
           );
+          applyMaterialShaderModeToGroup(
+            skeletalGroup,
+            getWorldShaderById(activeShaderId),
+            materialBackupMap,
+          );
         }
         interiorGroup.visible = true;
       }
@@ -4883,7 +4896,9 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
       nightFactor = 0,
       playerCtx?: {
         x: number;
+        y?: number;
         z: number;
+        isFlying?: boolean;
         inPlaza: boolean;
         zone?: WorldZone;
         interactingSkeletalMiiId?: string | null;
@@ -4946,7 +4961,9 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
           dt,
           elapsed,
           playerX: playerCtx?.x ?? 0,
+          playerY: playerCtx?.y ?? 0,
           playerZ: playerCtx?.z ?? 14,
+          playerIsFlying: Boolean(playerCtx?.isFlying),
           playerInPlaza: isPlayerInPlaza,
           playerZone: playerActiveZone,
           isInteractingWithPlayer,
@@ -4980,6 +4997,7 @@ export function buildMahigoWorld(renderer: THREE.WebGLRenderer): BuiltWorldResul
             animationMode: entry.spec.animationMode,
             preferredClip: entry.spec.animationName,
             explicitPose: Boolean(entry.spec.pose && entry.spec.pose !== 'auto'),
+            isFlying: entry.agent.y > 0.35,
           });
           // Sync floating speech bubble when text changes
           const nextBubble = entry.agent.bubbleText;

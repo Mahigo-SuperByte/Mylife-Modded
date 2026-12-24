@@ -37,20 +37,20 @@ export interface PlazaDestination {
 export const SKELETAL_PLAZA_DESTINATIONS: readonly PlazaDestination[] = [
   { label: 'Central Fountain', x: 5.5, z: 4.5, quip: 'Watching the Mahigo Fountain!' },
   { label: 'Central Fountain West', x: -5.5, z: -2.5, quip: 'Cool fountain breeze!' },
-  { label: 'Flight Terminal Entrance', x: 0, z: -6.2, quip: 'Checking international flights!' },
-  { label: 'Mahigo Home Doorway', x: -18, z: -9.8, quip: 'Heading to Mahigo Home!', targetZone: 'home' },
-  { label: 'Tilottoma Entrance', x: 0, z: -21.8, quip: 'Visiting Tilottoma Plaza!', targetZone: 'tilottoma' },
-  { label: 'Capsule Hotel Entrance', x: 18, z: -11.2, quip: 'Passing NPC Apartments!', targetZone: 'apartment_2a' },
-  { label: 'Shwapno Mart Entrance', x: -14.2, z: 10, quip: 'Checking snack deals!', targetZone: 'shwapno' },
-  { label: 'Artisan Shop Entrance', x: 14.2, z: 10, quip: 'Checking out new outfits!', targetZone: 'artisan' },
-  { label: 'KFC Entrance', x: -14, z: 17.5, quip: 'Heading toward the KFC door!', targetZone: 'kfc' },
-  { label: 'Café Amazon Entrance', x: 0, z: 22.0, quip: 'Love this iced matcha vibe!', targetZone: 'cafe_amazon' },
-  { label: 'Muji Entrance', x: 14, z: 17.5, quip: 'Checking out Muji notebooks!', targetZone: 'muji' },
-  { label: 'Star Cineplex Entrance', x: 29, z: 32.5, quip: 'Seeing what movie is playing!', targetZone: 'cinema' },
-  { label: 'Bangabazar Market', x: -36, z: 47.0, quip: 'Browsing Bangabazar stalls!', targetZone: 'bengali_store' },
-  { label: 'Hospital Entrance', x: 28, z: -25.0, quip: 'Checking in at Mahigo Hospital!', targetZone: 'hospital' },
-  { label: 'School Entrance', x: -28, z: -25.0, quip: 'Visiting Mahigo Academy!', targetZone: 'school' },
-  { label: 'Photo Studio Entrance', x: -25, z: 35.0, quip: 'Heading into the Photo Studio!', targetZone: 'photo_booth' },
+  { label: 'Flight Terminal Square', x: 0, z: -6.2, quip: 'Checking international flights!' },
+  { label: 'Mahigo Courtyard', x: -18, z: -9.8, quip: 'Enjoying the cozy courtyard breeze!' },
+  { label: 'Tilottoma Promenade', x: 0, z: -21.8, quip: 'Visiting Tilottoma Plaza!' },
+  { label: 'Capsule Hotel Garden', x: 18, z: -11.2, quip: 'Passing capsule hotel gardens!' },
+  { label: 'Shwapno Mart Sidewalk', x: -14.2, z: 10, quip: 'Checking snack deals!' },
+  { label: 'Artisan Shop Terrace', x: 14.2, z: 10, quip: 'Checking out new outfits!' },
+  { label: 'KFC Patio', x: -14, z: 17.5, quip: 'Smelling fried chicken and fries!' },
+  { label: 'Café Amazon Gazebo', x: 0, z: 22.0, quip: 'Love this iced matcha vibe!' },
+  { label: 'Muji Station', x: 14, z: 17.5, quip: 'Checking out Muji stationery!' },
+  { label: 'Star Cineplex Marquee', x: 29, z: 32.5, quip: 'Seeing what movie is playing!' },
+  { label: 'Bangabazar Market Stalls', x: -36, z: 47.0, quip: 'Browsing Bangabazar stalls!' },
+  { label: 'Hospital Walkway', x: 28, z: -25.0, quip: 'Sunny stroll by Mahigo Hospital!' },
+  { label: 'Academy Plaza', x: -28, z: -25.0, quip: 'Visiting Mahigo Academy!' },
+  { label: 'Photo Studio Plaza', x: -25, z: 35.0, quip: 'Taking photos outside Photo Studio!' },
   { label: 'Promenade South', x: 0, z: 14.0, quip: 'Strolling down the avenue!' },
 ];
 
@@ -62,7 +62,7 @@ export function getBuildingDoorForZone(zone: WorldZone): { x: number; z: number 
 
 export function getInteriorDestinations(zone: WorldZone): PlazaDestination[] {
   const isHome = isHomeLikeZone(zone);
-  const zName = BUILDING_ZONE_OPTIONS.find((b) => b.zone === zone)?.label ?? zone;
+  const zName = BUILDING_ZONE_OPTIONS.find((b) => b.value === zone)?.label ?? zone;
   return [
     { label: `${zName} Center`, x: 0, z: -0.2, quip: `Hanging out inside ${zName}!` },
     {
@@ -120,6 +120,8 @@ export interface SkeletalMiiAgentState {
   waypoints?: Waypoint2D[];
   waypointTargetKey?: string;
   replanCooldown?: number;
+  zone: WorldZone;
+  targetZone?: WorldZone;
 }
 
 export interface SkeletalPeerInfo {
@@ -133,13 +135,16 @@ export interface StepSkeletalAgentContext {
   dt: number;
   elapsed: number;
   playerX: number;
+  playerY?: number;
   playerZ: number;
+  playerIsFlying?: boolean;
   playerInPlaza: boolean;
   isInteractingWithPlayer?: boolean;
   isNight: boolean;
   peers?: SkeletalPeerInfo[];
   followIndex?: number;
   followCount?: number;
+  playerZone?: WorldZone;
   resolveMove: (x: number, z: number, dx: number, dz: number, radius: number) => {
     x: number;
     z: number;
@@ -149,24 +154,25 @@ export interface StepSkeletalAgentContext {
 }
 
 export function createSkeletalMiiAgentState(
-  spec: Pick<CustomSkeletalMiiSpec, 'id' | 'x' | 'z' | 'yaw' | 'behaviorMode' | 'wanderEnabled'>,
+  spec: Pick<CustomSkeletalMiiSpec, 'id' | 'x' | 'z' | 'yaw' | 'zone' | 'behaviorMode' | 'wanderEnabled'>,
 ): SkeletalMiiAgentState {
+  const zone = spec.zone ?? 'plaza';
+  const isPlaza = zone === 'plaza';
+  const dest = isPlaza
+    ? SKELETAL_PLAZA_DESTINATIONS[0]
+    : getInteriorDestinations(zone)[0];
+
   const initialActivity: SkeletalNpcActivity =
     spec.behaviorMode === 'dance'
       ? 'dance'
-      : spec.behaviorMode === 'wave'
-        ? 'wave'
-        : spec.behaviorMode === 'jump'
-          ? 'jump'
-          : spec.behaviorMode === 'sit'
-            ? 'sit'
-            : spec.behaviorMode === 'follow'
-              ? 'follow_player'
-              : spec.behaviorMode === 'stay' || !spec.wanderEnabled
-                ? 'wave'
-                : 'walk';
+      : spec.behaviorMode === 'jump'
+        ? 'jump'
+        : spec.behaviorMode === 'sit'
+          ? 'sit'
+          : spec.behaviorMode === 'follow'
+            ? 'follow_player'
+            : 'wave'; // Greeting wave upon spawn so the user clearly sees the newly added Rigged Mii greeting them!
 
-  const dest = SKELETAL_PLAZA_DESTINATIONS[0];
   return {
     id: spec.id,
     x: spec.x,
@@ -175,12 +181,16 @@ export function createSkeletalMiiAgentState(
     yaw: spec.yaw,
     speed: 0,
     activity: initialActivity,
-    activityTimer: 1.5,
+    activityTimer: 4.0,
     targetX: dest.x,
     targetZ: dest.z,
     targetLabel: dest.label,
-    bubbleText: 'Hey! Exploring Mahigo Plaza!',
-    bubbleTimer: 3.5,
+    zone,
+    targetZone: dest.targetZone,
+    bubbleText: isPlaza
+      ? "Hey! I'm here in Mahigo Plaza! 👋"
+      : 'Welcome! Great to meet you inside here! 👋',
+    bubbleTimer: 4.0,
     greetCooldown: 0,
     stuckCounter: 0,
     stepCount: 0,
@@ -210,6 +220,13 @@ function pickNextPlazaDestination(
   agent: SkeletalMiiAgentState,
   rand: () => number,
 ): PlazaDestination {
+  if (agent.zone !== 'plaza') {
+    const interiorList = getInteriorDestinations(agent.zone).filter(
+      (d) => d.targetZone !== 'plaza' || rand() < 0.15,
+    );
+    const idx = Math.floor(rand() * interiorList.length);
+    return interiorList[idx] ?? interiorList[0];
+  }
   if (rand() < 0.68) {
     const idx = Math.floor(rand() * SKELETAL_PLAZA_DESTINATIONS.length);
     return SKELETAL_PLAZA_DESTINATIONS[idx] ?? SKELETAL_PLAZA_DESTINATIONS[0];
@@ -850,7 +867,7 @@ export function stepSkeletalMiiAgent(
     return;
   }
 
-  // Follow Player mode with multi-NPC formation spacing & A* obstacle-detour pathfinding
+  // Follow Player mode with multi-NPC formation spacing, flight altitude following & A* pathfinding
   if (mode === 'follow') {
     agent.activity = explicitPose !== 'auto' ? explicitPose : 'follow_player';
 
@@ -858,8 +875,8 @@ export function stepSkeletalMiiAgent(
     if (playerActiveZone !== agent.zone) {
       if (playerActiveZone !== 'plaza') {
         agent.zone = playerActiveZone;
-        agent.x = 0.4 + (ctx.followIndex ?? 0) * 0.35;
-        agent.z = 4.8;
+        agent.x = 0.3 + (ctx.followIndex ?? 0) * 0.3;
+        agent.z = 2.0;
         agent.yaw = Math.PI;
         agent.waypoints = [];
         agent.bubbleText = 'Following you inside! 🚪';
@@ -873,6 +890,24 @@ export function stepSkeletalMiiAgent(
         agent.bubbleText = 'Following you outside! 🏙️';
         agent.bubbleTimer = 2.5;
       }
+    }
+
+    // 3D Hitbox altitude flight tracking
+    const targetY =
+      ctx.playerIsFlying || (ctx.playerY && ctx.playerY > 0.35)
+        ? (ctx.playerY ?? 0)
+        : 0;
+
+    if (targetY > 0) {
+      agent.y += (targetY - agent.y) * Math.min(1, dt * 5.0);
+      if (agent.y > 0.6 && agent.greetCooldown <= 0) {
+        agent.bubbleText = 'Flying with you through the sky! ✈️✨';
+        agent.bubbleTimer = 2.8;
+        agent.greetCooldown = 12;
+      }
+    } else if (agent.y > 0) {
+      agent.y += (0 - agent.y) * Math.min(1, dt * 6.5);
+      if (agent.y < 0.01) agent.y = 0;
     }
 
     const followCount = Math.max(1, ctx.followCount ?? 1);
@@ -903,28 +938,40 @@ export function stepSkeletalMiiAgent(
     const distToPlayer = Math.hypot(ctx.playerX - agent.x, ctx.playerZ - agent.z);
 
     if (distToSlot > 0.45 && (followCount > 1 || distToPlayer > 2.4)) {
-      const followSpeed = (distToPlayer > 7.5 ? 4.4 : 3.05) * speedScale;
-      const { res: pathRes } = stepTowardWithPathfinding(
-        targetX,
-        targetZ,
-        followSpeed,
-        repulsion.rx * 1.35,
-        repulsion.rz * 1.35,
-      );
-      agent.x = pathRes.x;
-      agent.z = pathRes.z;
-      agent.speed = dt > 1e-4 ? Math.min(5.2, pathRes.moved / dt) : followSpeed;
-      if (pathRes.moved > 0.002) {
+      const followSpeed = (distToPlayer > 7.5 ? 5.2 : 3.8) * speedScale;
+      if (agent.y > 1.2) {
+        // High in the sky: fly smoothly directly toward target slot without ground obstacle pushing
+        const moveStep = Math.min(distToSlot, followSpeed * dt);
+        const dirX = toSlotX / distToSlot;
+        const dirZ = toSlotZ / distToSlot;
+        agent.x = Math.max(-33, Math.min(33, agent.x + dirX * moveStep));
+        agent.z = Math.max(-33, Math.min(33, agent.z + dirZ * moveStep));
+        agent.speed = followSpeed;
         agent.activity = 'follow_player';
-        const moveYaw = Math.atan2(pathRes.moveDirX, pathRes.moveDirZ);
-        agent.yaw = turnToward(agent.yaw, moveYaw, dt, 8.5);
+        agent.yaw = turnToward(agent.yaw, Math.atan2(dirX, dirZ), dt, 8.5);
       } else {
-        agent.yaw = turnToward(
-          agent.yaw,
-          Math.atan2(ctx.playerX - agent.x, ctx.playerZ - agent.z),
-          dt,
-          6.0,
+        const { res: pathRes } = stepTowardWithPathfinding(
+          targetX,
+          targetZ,
+          followSpeed,
+          repulsion.rx * 1.35,
+          repulsion.rz * 1.35,
         );
+        agent.x = pathRes.x;
+        agent.z = pathRes.z;
+        agent.speed = dt > 1e-4 ? Math.min(5.2, pathRes.moved / dt) : followSpeed;
+        if (pathRes.moved > 0.002) {
+          agent.activity = 'follow_player';
+          const moveYaw = Math.atan2(pathRes.moveDirX, pathRes.moveDirZ);
+          agent.yaw = turnToward(agent.yaw, moveYaw, dt, 8.5);
+        } else {
+          agent.yaw = turnToward(
+            agent.yaw,
+            Math.atan2(ctx.playerX - agent.x, ctx.playerZ - agent.z),
+            dt,
+            6.0,
+          );
+        }
       }
     } else {
       agent.speed = 0;
@@ -938,6 +985,12 @@ export function stepSkeletalMiiAgent(
       }
     }
     return;
+  }
+
+  // If not following, ensure agent smoothly descends back to ground
+  if (agent.y > 0) {
+    agent.y += (0 - agent.y) * Math.min(1, dt * 6.5);
+    if (agent.y < 0.01) agent.y = 0;
   }
 
   // Stay mode OR wander disabled -> stay on spot and cycle friendly idle/wave/dance
@@ -1017,7 +1070,7 @@ export function stepSkeletalMiiAgent(
       agent.targetZone = interiorDest.targetZone;
       agent.activity = 'visit_landmark';
       agent.activityTimer = 18.0 + rand() * 12.0;
-      const bName = BUILDING_ZONE_OPTIONS.find((b) => b.zone === agent.zone)?.label ?? agent.zone;
+      const bName = BUILDING_ZONE_OPTIONS.find((b) => b.value === agent.zone)?.label ?? agent.zone;
       agent.bubbleText = `Exploring inside ${bName}! ✨`;
       agent.bubbleTimer = 3.5;
       agent.stuckCounter = 0;

@@ -57,47 +57,47 @@ export const SKELETAL_MII_POSES: ReadonlyArray<{
 ];
 
 export const BUILDING_ZONE_OPTIONS: ReadonlyArray<{
-  zone: WorldZone;
+  value: WorldZone;
   label: string;
   emoji: string;
   isHomeLike?: boolean;
 }> = [
-  { zone: 'plaza', label: 'Mahigo Plaza (Outdoor)', emoji: '🏙️' },
-  { zone: 'home', label: 'Mahigo Home', emoji: '🏠', isHomeLike: true },
-  { zone: 'apartment_2a', label: 'NPC Apartments (Suite 2A)', emoji: '🏢', isHomeLike: true },
-  { zone: 'shwapno', label: 'Shwapno Food Mart', emoji: '🛒' },
-  { zone: 'artisan', label: 'Artisan Dress Shop', emoji: '👗' },
-  { zone: 'tilottoma', label: 'Tilottoma Sanitary', emoji: '🚿' },
-  { zone: 'kfc', label: 'KFC Diner', emoji: '🍗' },
-  { zone: 'muji', label: 'Muji Minimal Store', emoji: '📓' },
-  { zone: 'bigc', label: 'BigC Superstore', emoji: '🏬' },
-  { zone: 'krungsri', label: 'Krungsri Lounge', emoji: '🏦' },
-  { zone: 'cafe_amazon', label: 'Café Amazon', emoji: '☕' },
-  { zone: 'hospital', label: 'Mahigo Hospital', emoji: '🏥' },
-  { zone: 'mosque', label: 'Baitul Noor Mosque', emoji: '🕌' },
-  { zone: 'mandir', label: 'Mandir Sanctuary', emoji: '🛕' },
-  { zone: 'shinto', label: 'Aozora Shinto Temple', emoji: '⛩️' },
-  { zone: 'church', label: 'St. Thomas Church', emoji: '⛪' },
-  { zone: 'bengali_store', label: 'Bengali Street Store', emoji: '🏪' },
-  { zone: 'fuchkawala', label: 'Dhaka Fuchkawala', emoji: '🥘' },
-  { zone: 'chai_stall', label: 'Tong Dokan Chai', emoji: '☕' },
-  { zone: 'book_bazaar', label: 'Banglabazar Books', emoji: '📚' },
-  { zone: 'mishti_ghar', label: 'Mishti Ghar Sweets', emoji: '🍬' },
-  { zone: 'bakery', label: 'Morning Bakery', emoji: '🥖' },
-  { zone: 'cinema', label: 'Star Cineplex Theater', emoji: '🎬' },
-  { zone: 'mylife_tv', label: 'MyLife TV Studio', emoji: '📺' },
-  { zone: 'tech_hub', label: 'Mahigo Tech Hub', emoji: '💻' },
-  { zone: 'music_cafe', label: 'Melody Café', emoji: '🎵' },
-  { zone: 'police_station', label: 'Metro Police Station', emoji: '🚓' },
-  { zone: 'school', label: 'Mahigo Academy Classroom', emoji: '🏫' },
-  { zone: 'photo_booth', label: 'Photo Studio Booth', emoji: '📸' },
-  { zone: 'home_maple', label: 'Maple Cottage Home', emoji: '🏡', isHomeLike: true },
-  { zone: 'home_bluebell', label: 'Bluebell Villa Home', emoji: '🏡', isHomeLike: true },
-  { zone: 'home_rose', label: 'Rose Garden Home', emoji: '🏡', isHomeLike: true },
+  { value: 'plaza', label: 'Mahigo Plaza (Outdoor)', emoji: '🏙️' },
+  { value: 'home', label: 'Mahigo Home', emoji: '🏠', isHomeLike: true },
+  { value: 'apartment_2a', label: 'NPC Apartments (Suite 2A)', emoji: '🏢', isHomeLike: true },
+  { value: 'shwapno', label: 'Shwapno Food Mart', emoji: '🛒' },
+  { value: 'artisan', label: 'Artisan Dress Shop', emoji: '👗' },
+  { value: 'tilottoma', label: 'Tilottoma Sanitary', emoji: '🚿' },
+  { value: 'kfc', label: 'KFC Diner', emoji: '🍗' },
+  { value: 'muji', label: 'Muji Minimal Store', emoji: '📓' },
+  { value: 'bigc', label: 'BigC Superstore', emoji: '🏬' },
+  { value: 'krungsri', label: 'Krungsri Lounge', emoji: '🏦' },
+  { value: 'cafe_amazon', label: 'Café Amazon', emoji: '☕' },
+  { value: 'hospital', label: 'Mahigo Hospital', emoji: '🏥' },
+  { value: 'mosque', label: 'Baitul Noor Mosque', emoji: '🕌' },
+  { value: 'mandir', label: 'Mandir Sanctuary', emoji: '🛕' },
+  { value: 'shinto', label: 'Aozora Shinto Temple', emoji: '⛩️' },
+  { value: 'church', label: 'St. Thomas Church', emoji: '⛪' },
+  { value: 'bengali_store', label: 'Bengali Street Store', emoji: '🏪' },
+  { value: 'fuchkawala', label: 'Dhaka Fuchkawala', emoji: '🥘' },
+  { value: 'chai_stall', label: 'Tong Dokan Chai', emoji: '☕' },
+  { value: 'book_bazaar', label: 'Banglabazar Books', emoji: '📚' },
+  { value: 'mishti_ghar', label: 'Mishti Ghar Sweets', emoji: '🍬' },
+  { value: 'bakery', label: 'Morning Bakery', emoji: '🥖' },
+  { value: 'cinema', label: 'Star Cineplex Theater', emoji: '🎬' },
+  { value: 'mylife_tv', label: 'MyLife TV Studio', emoji: '📺' },
+  { value: 'tech_hub', label: 'Mahigo Tech Hub', emoji: '💻' },
+  { value: 'music_cafe', label: 'Melody Café', emoji: '🎵' },
+  { value: 'police_station', label: 'Metro Police Station', emoji: '🚓' },
+  { value: 'school', label: 'Mahigo Academy Classroom', emoji: '🏫' },
+  { value: 'photo_booth', label: 'Photo Studio Booth', emoji: '📸' },
+  { value: 'home_maple', label: 'Maple Cottage Home', emoji: '🏡', isHomeLike: true },
+  { value: 'home_bluebell', label: 'Bluebell Villa Home', emoji: '🏡', isHomeLike: true },
+  { value: 'home_rose', label: 'Rose Garden Home', emoji: '🏡', isHomeLike: true },
 ];
 
 export const ALL_WORLD_ZONES: ReadonlySet<string> = new Set<WorldZone>(
-  BUILDING_ZONE_OPTIONS.map((b) => b.zone),
+  BUILDING_ZONE_OPTIONS.map((b) => b.value),
 );
 
 export interface CustomSkeletalMiiSpec {
